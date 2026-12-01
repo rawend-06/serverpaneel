@@ -1389,3 +1389,11 @@ a.wl:hover { background: var(--hover); }
   .top:has(.nw-pill) .actions { order: 3; width: 100%; margin-left: 0; }
   .nw-pill { white-space: normal; width: 100%; }
 }
+
+/* ⓘ-uitleg (bv. bij Netwerkverkeer) */
+.ntip { position: relative; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid currentColor; color: var(--muted); font: 700 10px/1 inherit; font-style: italic; cursor: help; vertical-align: middle; margin-left: 4px; flex: none; }
+.ntip-pop { position: fixed; z-index: 9999; max-width: 260px; padding: 7px 9px; border-radius: 8px; background: var(--card); color: var(--text); border: 1px solid var(--line2); box-shadow: 0 6px 20px rgba(0,0,0,.25); font-size: 12px; line-height: 1.35; font-weight: 500; pointer-events: none; }
+.speed-err { display: flex; gap: 6px; align-items: flex-start; color: var(--coral); font-size: 13px; font-weight: 600; }
+.nw-err { display: flex; gap: 6px; align-items: flex-start; background: rgba(255,107,61,.14); color: #FFB59C; border-radius: 10px; padding: 8px 10px; font-size: 12.5px; font-weight: 600; }
+.nw-err[hidden] { display: none; } .nw-err small { font-weight: 500; opacity: .85; }
+.nw-big span span, .nw-kv span span { opacity: .8; font-weight: 500; }

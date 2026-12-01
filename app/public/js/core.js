@@ -121,6 +121,32 @@ export function dayLabel(t, long = false) {
 }
 export function longDate(t) { const d = new Date(t); return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`; }
 export function fmtBytes(b, dec) { if (b == null || Number.isNaN(b)) return '–'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; let v = b; while (v >= 1000 && i < u.length - 1) { v /= 1024; i++; } return `${v.toFixed(dec ?? (v < 10 && i ? 1 : 0)).replace('.', ',')} ${u[i]}`; }
+// internetsnelheid: bits/s → "107 Mbit/s" en "13,4 MB/s" (1 MB/s = 8 Mbit/s)
+const nlNum = (n, d) => Number(n || 0).toLocaleString('nl-BE', { minimumFractionDigits: d, maximumFractionDigits: d });
+export const mbitTxt = (bits) => (bits == null ? '–' : `${nlNum(bits / 1e6, bits < 1e7 ? 1 : 0)} Mbit/s`);
+export const mbsTxt = (bits) => (bits == null ? '–' : `${nlNum(bits / 8e6, 1)} MB/s`);
+export const speedTxt = (bits) => (bits == null ? '–' : `${mbitTxt(bits)} · ${mbsTxt(bits)}`);
+export const measuredAt = (t) => { const d = dayLabel(t); return `gemeten ${d === 'Vandaag' ? '' : `${d.toLowerCase()} `}om ${hm(t)}`; };
+// klein ⓘ-bolletje met uitleg (bij hover, focus of tik)
+export const infoTip = (text) => `<span class="ntip" tabindex="0" role="note" aria-label="${esc(text)}" data-tip="${esc(text)}">i</span>`;
+// de uitleg zweeft boven alles (kaarten scrollen en zouden hem anders afknippen)
+if (typeof document !== 'undefined' && !window.__ntip) {
+  window.__ntip = true;
+  let pop = null;
+  const hide = () => { if (pop) { pop.remove(); pop = null; } };
+  const show = (el) => {
+    hide(); pop = document.createElement('div'); pop.className = 'ntip-pop'; pop.textContent = el.dataset.tip; document.body.appendChild(pop);
+    const r = el.getBoundingClientRect(), w = pop.offsetWidth, hgt = pop.offsetHeight;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+    const top = r.top - hgt - 8 < 8 ? r.bottom + 8 : r.top - hgt - 8;
+    pop.style.left = `${left}px`; pop.style.top = `${top}px`;
+  };
+  document.addEventListener('mouseover', (e) => { const t = e.target.closest && e.target.closest('.ntip'); if (t) show(t); });
+  document.addEventListener('mouseout', (e) => { if (e.target.closest && e.target.closest('.ntip')) hide(); });
+  document.addEventListener('focusin', (e) => { const t = e.target.closest && e.target.closest('.ntip'); if (t) show(t); });
+  document.addEventListener('focusout', (e) => { if (e.target.closest && e.target.closest('.ntip')) hide(); });
+  document.addEventListener('scroll', hide, true); window.addEventListener('hashchange', hide);
+}
 export const euro = (c, dec = 2) => `€${(Number(c || 0) / 100).toFixed(dec).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
 export function ago(t) {
   if (!t) return 'nog nooit';

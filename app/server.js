@@ -55,7 +55,11 @@ const CFG = {
   caddyfileHost: env('CADDYFILE_HOST', ''),
   caddyInline: env('CADDY_INLINE', '') === '1',           // domeinen rechtstreeks in je eigen Caddyfile (eigen blok)
   extraRoots: env('EXTRA_ROOTS', '').split(':').filter(Boolean),            // je eigen Caddyfile (alleen lezen), om bestaande domeinen te herkennen
+  planDownMbit: Number(env('PLAN_DOWN_MBIT', 100)) || 100,  // snelheid van je internetabonnement (download, Mbit/s)
+  planUpMbit: Number(env('PLAN_UP_MBIT', 10)) || 10,        // idem upload
+  speedtestEveryMin: Math.max(0, Number(env('SPEEDTEST_INTERVAL_MIN', 60)) || 0), // automatisch meten; 0 = nooit, minimum 60
 };
+if (CFG.speedtestEveryMin && CFG.speedtestEveryMin < 60) CFG.speedtestEveryMin = 60;
 const DEFAULT_KEEP = ['.env', 'data', 'uploads', 'Caddyfile'];
 const ALWAYS_EXCLUDE = ['node_modules', '.git', '.DS_Store', 'Thumbs.db', '__pycache__'];
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;

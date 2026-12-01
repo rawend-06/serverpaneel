@@ -155,8 +155,9 @@ module.exports = function network(ctx) {
     return { lan: base.lan, devices: out, wol: base.wol, notifyNew: base.notifyNew, ouiReady: DEMO || !!(oui && oui.size) };
   }
   async function overview() {
-    const sp = store.read('speedtests', []);
-    return { links: links(), dnsMs: await dnsMs(), speed: sp[sp.length - 1] || null, history: sp.slice(-20) };
+    // speed: laatste geslaagde meting (bits/s); speedError: als de laatste poging mislukte; plan: je abonnement (Mbit/s)
+    const st = ctx.servertools.speedState();
+    return { links: links(), dnsMs: await dnsMs(), speed: st.last, speedError: st.error, speedBusy: st.busy, plan: st.plan, nextAuto: st.nextAuto, history: st.history.slice(-20) };
   }
 
   function routes(app) {

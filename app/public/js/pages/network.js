@@ -1,5 +1,5 @@
-/* Netwerk: snelheid in MB/s, hoe je server verbonden is, en wie er op je netwerk zit – met een echte naam per apparaat. */
-import { $, esc, icon, api, toast, fail, prompt, ago, debounce } from '../core.js';
+/* Netwerk: internetsnelheid (Mbit/s en MB/s, tegenover je abonnement), hoe je server verbonden is, en wie er op je netwerk zit – met een echte naam per apparaat. */
+import { $, esc, icon, api, toast, fail, prompt, ago, debounce, mbsTxt, measuredAt, infoTip } from '../core.js';
 import * as Live from '../live.js';
 
 const nl = (n, d = 1) => Number(n || 0).toLocaleString('nl-BE', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -11,7 +11,7 @@ export default async function networkPage(root, ctx) {
   let net = null, devs = null, sort = 'naam', q = '', running = false;
   const hist = { rx: [], tx: [] };
   root.innerHTML = `
-    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="grow"><h1>Netwerk</h1><p>Alle snelheden in MB/s (megabyte per seconde) · 1 MB/s = 8 Mbit/s</p></div>
+    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="grow"><h1>Netwerk</h1><p>Internet in Mbit/s (zoals je provider het zegt) én MB/s · 1 MB/s = 8 Mbit/s</p></div>
       <div class="actions"><span class="nw-pill" data-pill></span></div></div>
     <div class="nw">
       <section class="nw-speed" aria-label="Snelheidstest">
@@ -25,10 +25,11 @@ export default async function networkPage(root, ctx) {
           <g class="nw-needle" data-needle style="transform:rotate(-90deg)"><path d="M150 150 L150 48" stroke="#FF6B3D" stroke-width="4" stroke-linecap="round"/></g>
           <circle cx="150" cy="150" r="11" fill="#FF6B3D"/><circle cx="150" cy="150" r="4" fill="#0B1530"/>
         </svg></div>
-        <div class="nw-big"><b class="num" data-down>–</b> <span>MB/s download</span></div>
-        <div class="nw-kv"><div><b class="num" data-up>–</b><span>MB/s upload</span></div><div><b class="num" data-ping>–</b><span>ms ping</span></div><div><b class="num" data-max>–</b><span>MB/s max <span data-maxlbl>kabel</span></span></div></div>
+        <div class="nw-big"><b class="num" data-down>–</b> <span>Mbit/s download <span data-downmb></span></span></div>
+        <div class="nw-err" data-err hidden></div>
+        <div class="nw-kv"><div><b class="num" data-up>–</b><span>Mbit/s upload <span data-upmb></span></span></div><div><b class="num" data-ping>–</b><span>ms ping</span></div><div><b class="num" data-max>–</b><span>Mbit/s abonnement</span></div></div>
         <button class="btn pri lg block" data-run>${icon('speed', 'sm')}Snelheidstest starten</button>
-        <p class="tiny" style="color:#A9BBE0;margin:0;text-align:center">Duurt ± 20 seconden · 8 verbindingen tegelijk via Cloudflare</p>
+        <p class="tiny" style="color:#A9BBE0;margin:0;text-align:center" data-note>Duurt ± 30 seconden · via speedtest.net</p>
       </section>
       <section class="card nw-devs" aria-label="Wie zit er op je netwerk">
         <div class="row wrap" style="gap:8px;margin-bottom:10px"><h3 class="grow" style="margin:0">${icon('wifi')}Wie zit er op je netwerk <span class="muted small" data-count></span></h3>
@@ -38,7 +39,7 @@ export default async function networkPage(root, ctx) {
         <div class="nw-list" data-list><div class="row muted" style="padding:16px"><span class="spinner"></span>Apparaten en namen zoeken…</div></div>
       </section>
       <div class="nw-side">
-        <section class="card nw-live"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${icon('activity')}Nu live</h3><span class="num small" style="font-weight:700"><span style="color:var(--p)">↓ <span data-ldn>–</span></span> · <span style="color:var(--a2)">↑ <span data-lup>–</span></span> MB/s</span></div><div class="nw-bars" data-bars></div><div class="row tiny muted" style="justify-content:space-between;font-weight:600"><span>1 minuut geleden</span><span>nu</span></div></section>
+        <section class="card nw-live"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${icon('activity')}Nu live${infoTip('Het verkeer dat nu over je netwerkkaart gaat, niet de maximale snelheid. Die meet je met de snelheidstest.')}</h3><span class="num small" style="font-weight:700"><span style="color:var(--p)">↓ <span data-ldn>–</span></span> · <span style="color:var(--a2)">↑ <span data-lup>–</span></span> MB/s</span></div><div class="nw-bars" data-bars></div><div class="row tiny muted" style="justify-content:space-between;font-weight:600"><span>1 minuut geleden</span><span>nu</span></div></section>
         <section class="card nw-checks"><h3 style="margin:0 0 8px">${icon('info')}Waarom niet sneller?</h3><div class="col" style="gap:9px" data-checks><div class="row muted small"><span class="spinner"></span>Controleren…</div></div></section>
       </div>
     </div>`;
@@ -47,21 +48,27 @@ export default async function networkPage(root, ctx) {
   // ---------------------------------------------------------------- snelheid
   function gauge() {
     const link = net && (net.links || [])[0];
-    const max = link && link.speed ? link.speed / 8 : 125;
-    const sp = net && net.speed;
-    const down = sp ? sp.down / 8e6 : null; const pct = down == null ? 0 : Math.min(1, down / max);
+    const plan = (net && net.plan) || { downMbit: 100, upMbit: 10 };
+    const max = plan.downMbit; // de meter loopt tot je abonnement (Mbit/s), niet tot de kabel
+    const sp = net && net.speed; const err = net && net.speedError;
+    const down = sp ? sp.down / 1e6 : null; const pct = down == null ? 0 : Math.min(1, down / max);
+    const busy = running || (net && net.speedBusy);
     $('[data-scale]', root).innerHTML = [0, 0.25, 0.5, 0.75, 1].map((f, i) => { const a = Math.PI * (1 - f); const x = 150 + Math.cos(a) * 140, y = 150 - Math.sin(a) * 140 + (i === 0 || i === 4 ? 22 : 4); return `<text x="${x.toFixed(0)}" y="${y.toFixed(0)}" text-anchor="middle">${Math.round(max * f)}</text>`; }).join('');
-    $('[data-arc]', root).style.strokeDashoffset = String(running ? 377 : 377 * (1 - pct));
+    $('[data-arc]', root).style.strokeDashoffset = String(busy ? 377 : 377 * (1 - pct));
     $('[data-arc]', root).setAttribute('stroke', pct && pct < 0.7 ? '#FF6B3D' : '#1F5EFF');
-    $('[data-needle]', root).style.transform = `rotate(${running ? -90 : -90 + pct * 180}deg)`;
-    $('[data-down]', root).textContent = running ? '…' : down == null ? '–' : nl(down);
-    $('[data-up]', root).textContent = sp ? nl(sp.up / 8e6) : '–';
+    $('[data-needle]', root).style.transform = `rotate(${busy ? -90 : -90 + pct * 180}deg)`;
+    $('[data-down]', root).textContent = busy ? '…' : down == null ? '–' : nl(down, down < 10 ? 1 : 0);
+    $('[data-downmb]', root).textContent = sp && !busy ? `(${mbsTxt(sp.down)})` : '';
+    $('[data-up]', root).textContent = sp ? nl(sp.up / 1e6, sp.up < 1e7 ? 1 : 0) : '–';
+    $('[data-upmb]', root).textContent = sp ? `(${mbsTxt(sp.up)})` : '';
     $('[data-ping]', root).textContent = sp && sp.ping != null ? Math.round(sp.ping) : '–';
-    $('[data-max]', root).textContent = link && link.speed ? nl(max, 0) : '–';
-    $('[data-maxlbl]', root).textContent = link && link.kind === 'wifi' ? 'wifi' : 'kabel';
-    $('[data-when]', root).textContent = sp ? `laatst: ${ago(sp.at)}` : 'nog niet gemeten';
+    $('[data-max]', root).textContent = `${plan.downMbit}/${plan.upMbit}`;
+    $('[data-when]', root).textContent = sp ? measuredAt(sp.at) : 'nog niet gemeten';
+    const e = $('[data-err]', root); e.hidden = !err || busy;
+    if (err) e.innerHTML = `${icon('alert', 'sm')}<span>Meting mislukt: ${esc(err.error)}${sp ? '<br><small>De cijfers hieronder zijn van de vorige meting.</small>' : ''}</span>`;
     const pill = $('[data-pill]', root);
-    if (down != null && link && link.speed) { const p = Math.round(pct * 100); pill.className = `nw-pill ${p < 70 ? 'c' : ''}`; pill.textContent = p < 70 ? `Je haalt ${p}% van wat de ${link.kind === 'wifi' ? 'wifi' : 'kabel'} aankan` : `Je internet haalt ${p}% van de ${link.kind === 'wifi' ? 'wifi' : 'kabel'}`; } else pill.textContent = '';
+    if (down != null) { const p = Math.round((down / max) * 100); pill.className = `nw-pill ${p < 70 ? 'c' : ''}`; pill.textContent = `Je haalt ${p}% van je abonnement (${plan.downMbit} Mbit/s)`; } else pill.textContent = '';
+    if (link && link.speed) $('[data-note]', root).textContent = `Duurt ± 30 seconden · via speedtest.net · ${link.kind === 'wifi' ? 'wifi' : 'kabel'}: ${link.speed >= 1000 ? `${link.speed / 1000} Gbit/s` : `${link.speed} Mbit/s`}`;
   }
   async function loadNet() {
     try { net = await api('GET', '/api/network'); } catch (e) { fail(e); return; }
@@ -69,7 +76,7 @@ export default async function networkPage(root, ctx) {
   }
   $('[data-run]', root).onclick = async (e) => {
     const b = e.currentTarget; if (running) return;
-    running = true; b.disabled = true; b.innerHTML = '<span class="spinner"></span>Bezig met meten… (± 20 s)'; gauge();
+    running = true; b.disabled = true; b.innerHTML = '<span class="spinner"></span>Bezig met meten… (± 30 s)'; gauge();
     try { await api('POST', '/api/server/speedtest'); } catch (x) { fail(x); }
     running = false; b.disabled = false; b.innerHTML = `${icon('speed', 'sm')}Opnieuw meten`;
     await loadNet();
@@ -90,11 +97,13 @@ export default async function networkPage(root, ctx) {
       if (link.rxErrors + link.txErrors > 100) warn(`${link.rxErrors + link.txErrors} fouten op de kabel`, 'Er gaan pakketjes verloren. Wissel de kabel.');
       else ok('Kabel: geen fouten', `${link.rxErrors + link.txErrors} fouten sinds de laatste herstart.`);
     }
-    if (sp && link && link.speed) {
-      const p = sp.down / 8e6 / (link.speed / 8);
-      if (p < 0.7) warn(`Gemeten ${nl(sp.down / 8e6)} MB/s (${Math.round(sp.down / 1e6)} Mbit/s)`, 'Dat is minder dan je kabel aankan. Check welke snelheid je abonnement belooft, en test opnieuw als niemand anders iets downloadt of streamt.');
-      else ok(`Gemeten ${nl(sp.down / 8e6)} MB/s`, 'Je haalt bijna alles wat je kabel aankan.');
-    } else if (!sp) warn('Nog geen snelheidstest', 'Klik op "Snelheidstest starten" om te meten.');
+    const plan = net.plan || { downMbit: 100, upMbit: 10 };
+    if (net.speedError) warn('Laatste meting mislukt', esc(net.speedError.error));
+    if (sp) {
+      const p = sp.down / 1e6 / plan.downMbit; const t = `Gemeten ${Math.round(sp.down / 1e6)} Mbit/s (${nl(sp.down / 8e6)} MB/s)`;
+      if (p < 0.7) warn(t, `Dat is ${Math.round(p * 100)}% van je abonnement (${plan.downMbit} Mbit/s). Test opnieuw als niemand anders iets downloadt of streamt; blijft het laag, bel dan je provider.`);
+      else ok(t, `${Math.round(p * 100)}% van je abonnement (${plan.downMbit} Mbit/s). Klopt het abonnement niet? Pas PLAN_DOWN_MBIT aan in .env.`);
+    } else if (!net.speedError) warn('Nog geen snelheidstest', 'Klik op "Snelheidstest starten" om te meten.');
     if (net.dnsMs != null) (net.dnsMs < 60 ? ok : warn)(`DNS: ${net.dnsMs} ms`, net.dnsMs < 60 ? 'Sites worden snel opgezocht.' : 'Het opzoeken van sites is traag. Probeer DNS 1.1.1.1 in je router.');
     el.innerHTML = out.join('');
   }
@@ -146,8 +155,9 @@ export default async function networkPage(root, ctx) {
   try { const s = await api('GET', '/api/stats?range=15m'); hist.rx = (s.history.rx || []).slice(-40).map((v) => v || 0); hist.tx = (s.history.tx || []).slice(-40).map((v) => v || 0); bars(); } catch { /* */ }
   const un = Live.on('stats', (d) => { if (!d.now) return; hist.rx.push(d.now.rx || 0); hist.tx.push(d.now.tx || 0); if (hist.rx.length > 40) { hist.rx.shift(); hist.tx.shift(); } bars(); });
 
+  const unSp = Live.on('speedtest', debounce(() => { if (!running) loadNet(); }, 300));
   await Promise.all([loadNet(), loadDevs()]);
   setTimeout(() => loadDevs(), 5000); // namen komen er even later bij
   const iv = setInterval(() => { if (!document.hidden) loadDevs(); }, 30000);
-  return () => { un(); clearInterval(iv); };
+  return () => { un(); unSp(); clearInterval(iv); };
 }

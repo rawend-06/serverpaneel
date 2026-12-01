@@ -25,6 +25,7 @@ if [ -f .env ]; then
   c "Bestaande installatie gevonden: alleen updaten (instellingen, wachtwoord en sites blijven)."
   grep -q '^PANEL_DIR=' .env || echo "PANEL_DIR=$DIR" >> .env
   grep -q '^HOST_USER=' .env || echo "HOST_USER=$(id -un)" >> .env
+  grep -q '^PLAN_DOWN_MBIT=' .env || printf '%s\n' '# snelheid van je internetabonnement in Mbit/s, en hoe vaak automatisch meten (minuten, 0 = nooit)' 'PLAN_DOWN_MBIT=100' 'PLAN_UP_MBIT=10' 'SPEEDTEST_INTERVAL_MIN=60' >> .env
   docker compose up -d --build --remove-orphans
   docker rm -f serverpaneel-ai >/dev/null 2>&1 || true
   ok "Serverpaneel is geupdatet."
@@ -136,6 +137,10 @@ PANEL_DOMAIN=$PANEL_DOMAIN
 PANEL_DIR=$DIR
 HOST_USER=$(id -un)
 KEEP_BACKUPS=5
+# snelheid van je internetabonnement in Mbit/s, en hoe vaak automatisch meten (minuten, 0 = nooit)
+PLAN_DOWN_MBIT=100
+PLAN_UP_MBIT=10
+SPEEDTEST_INTERVAL_MIN=60
 EOF
 chmod 600 .env
 

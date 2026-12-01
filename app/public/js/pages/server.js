@@ -1,5 +1,5 @@
 /* Server: live overzicht (widgets die je zelf kiest), schijven (elk deel apart), processen, onderhoud en terminal. */
-import { $, $$, esc, icon, api, toast, fail, confirmSheet, fmtBytes, fmtUptime, ago, debounce, stepUp, isMobile, emptyState, T } from '../core.js';
+import { $, $$, esc, icon, api, toast, fail, confirmSheet, fmtBytes, fmtUptime, ago, debounce, stepUp, isMobile, emptyState, T, speedTxt, measuredAt, infoTip } from '../core.js';
 import * as Live from '../live.js';
 import { line, spark } from '../charts.js';
 import { app } from '../main.js';
@@ -29,7 +29,7 @@ const W = [
   chart('chart-cpu', 'Processorgebruik', 'cpu', { size: 4, series: (h) => [{ name: 'Processor', values: h.cpu, cls: 's1' }], fmt: pct, yMax: 100 }),
   chart('chart-temp', 'Temperatuur', 'temp', { series: (h) => [{ name: 'Temperatuur', values: h.temp, cls: 's2' }], fmt: deg, minMax: 60, empty: 'Geen temperatuursensor gevonden.' }),
   chart('chart-mem', 'Geheugengebruik', 'mem', { series: (h) => [{ name: 'Geheugen', values: h.mem, cls: 's1' }], fmt: pct, yMax: 100 }),
-  chart('chart-net', 'Netwerkverkeer', 'wifi', { series: (h) => [{ name: 'Binnen ↓', values: h.rx, cls: 's1' }, { name: 'Buiten ↑', values: h.tx, cls: 's2' }], fmt: rate, bytes: true }),
+  chart('chart-net', 'Netwerkverkeer', 'wifi', { series: (h) => [{ name: 'Binnen ↓', values: h.rx, cls: 's1' }, { name: 'Buiten ↑', values: h.tx, cls: 's2' }], fmt: rate, bytes: true, tip: 'Toont het verkeer dat op dat moment over je netwerkkaart ging, niet de maximale snelheid van je internet. Die meet je met de snelheidstest (Onderhoud of Netwerk).' }),
   chart('chart-io', 'Schijfactiviteit', 'disk', { series: (h) => [{ name: 'Lezen', values: h.rd, cls: 's1' }, { name: 'Schrijven', values: h.wr, cls: 's2' }], fmt: rate, bytes: true }),
   { id: 'cores', title: 'Processorkernen', icon: 'cpu', sizes: [2, 4], size: 2, body: (d) => `<h3>${icon('cpu')}Processorkernen</h3>${(d.now.cores || []).length ? `<div class="cores">${d.now.cores.map((c, i) => `<div class="core"><span class="muted">Kern ${i + 1}</span>${meter(c)}<b>${c}%</b></div>`).join('')}</div>` : '<p class="muted small">Aan het meten…</p>'}` },
   { id: 'temps', title: 'Temperaturen', icon: 'temp', sizes: [2, 4], size: 2, body: (d) => `<h3>${icon('temp')}Temperaturen</h3>${(d.temps || []).length ? `<ul class="rows">${d.temps.map((t) => `<li><span>${esc(t.label)} <small class="faint">${esc(t.chip)}</small></span><b>${tempTag(t.value)} ${deg(t.value)}</b></li>`).join('')}</ul>` : '<p class="muted small" style="margin-top:8px">Geen sensoren gevonden. Op je server: <code>sudo apt install lm-sensors</code></p>'}` },
@@ -84,7 +84,7 @@ function overviewTab(body, root) {
       return `<section class="card widget w-${l.size} ${w.kind === 'kpi' ? 'stat' : ''} ${editing ? 'editing' : ''}" data-wid="${l.id}" ${editing ? 'draggable="true"' : ''} style="${w.kind === 'kpi' ? 'display:block' : ''}">
         ${editing ? `<div class="w-tools"><span class="grip">${icon('grip', 'sm')}</span><button data-act="left" aria-label="Naar voren">${icon('left', 'xs')}</button><button data-act="right" aria-label="Naar achteren">${icon('right', 'xs')}</button>${w.sizes.map((s) => `<button data-act="size" data-size="${s}" class="${s === l.size ? 'on' : ''}">${{ 1: 'Klein', 2: 'Half', 4: 'Breed' }[s]}</button>`).join('')}<button data-act="hide" aria-label="Verbergen" style="margin-left:auto">${icon('eyeoff', 'xs')}</button></div>` : ''}
         ${w.kind === 'kpi' ? `<div class="lab">${icon(w.icon)}${esc(w.title)}</div>` : ''}
-        ${w.kind === 'chart' ? `<div class="chart-head"><h3>${esc(w.title)}</h3>${w.series({}).length > 1 ? `<div class="legend">${w.series({}).map((s) => `<span><i class="lk ${s.cls}"></i>${esc(s.name)}</span>`).join('')}</div>` : ''}</div><div class="chart" data-box></div><div class="chart-stats" data-stats></div>` : ''}
+        ${w.kind === 'chart' ? `<div class="chart-head"><h3>${esc(w.title)}${w.tip ? infoTip(w.tip) : ''}</h3>${w.series({}).length > 1 ? `<div class="legend">${w.series({}).map((s) => `<span><i class="lk ${s.cls}"></i>${esc(s.name)}</span>`).join('')}</div>` : ''}</div><div class="chart" data-box></div><div class="chart-stats" data-stats></div>` : ''}
         <div class="w-body"></div></section>`;
     }).join('');
     const hidden = layout.filter((l) => l.hidden);
@@ -225,13 +225,16 @@ function maintTab(body) {
       cleanEl.innerHTML = `<div class="big num" style="font-size:26px;font-weight:700">${fmtBytes(c.reclaimable)} <small class="muted" style="font-size:13px;font-weight:550">kan weg</small></div>${(c.parts || []).map((p) => `<div class="li"><div class="grow"><b>${esc(p.type)}</b><small>${p.count != null ? `${p.count} stuks` : ''}</small></div><div class="end">${fmtBytes(p.size)}</div></div>`).join('')}<button class="btn pri" data-doclean style="margin-top:12px" ${c.reclaimable > 1e6 ? '' : 'disabled'}>${icon('trash', 'sm')}Opruimen</button>`;
     } catch (e) { cleanEl.innerHTML = `<p class="error">${esc(e.message)}</p>`; }
   }
-  async function speed(entry) {
+  async function speed() {
     let d; try { d = await api('GET', '/api/server/speedtest'); } catch (e) { spEl.innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
-    const lastR = entry || (d.history || [])[d.history.length - 1];
-    const mb = (b) => (b / 8e6).toFixed(1).replace('.', ','); // bits/s → MB/s
-    spEl.innerHTML = `<div class="speed"><div><small>Download</small><b>${lastR ? mb(lastR.down) : '–'}</b> <span>MB/s</span></div><div><small>Upload</small><b>${lastR ? mb(lastR.up) : '–'}</b> <span>MB/s</span></div><div><small>Ping</small><b>${lastR && lastR.ping != null ? Math.round(lastR.ping) : '–'}</b> <span>ms</span></div></div>
-      <div class="row" style="margin-top:12px"><span class="faint small grow">${lastR ? `Laatste test ${esc(ago(lastR.at))}` : 'Nog niet getest'}</span><button class="btn pri" data-dospeed ${d.busy ? 'disabled' : ''}>${d.busy ? '<span class="spinner"></span>Bezig…' : `${icon('play', 'sm')}Test starten`}</button></div>
-      ${(d.history || []).length > 2 ? `<div class="bars" style="height:70px">${d.history.slice(-12).map((h) => `<div class="bc" title="${mb(h.down)} MB/s · ${esc(ago(h.at))}"><i style="height:${(h.down / Math.max(...d.history.slice(-12).map((x) => x.down))) * 100}%"></i></div>`).join('')}</div>` : ''}`;
+    const lastR = d.last; const err = d.error; const plan = d.plan || { downMbit: 100, upMbit: 10 };
+    const mbit = (b) => (b / 1e6).toLocaleString('nl-BE', { maximumFractionDigits: b < 1e7 ? 1 : 0 }); // bits/s → Mbit/s
+    const mbs = (b) => (b / 8e6).toFixed(1).replace('.', ','); // bits/s → MB/s
+    const hist = (d.history || []).slice(-12);
+    spEl.innerHTML = `<div class="speed"><div><small>Download</small><b>${lastR ? mbit(lastR.down) : '–'}</b> <span>Mbit/s</span>${lastR ? `<small>${mbs(lastR.down)} MB/s · ${Math.round((lastR.down / 1e6 / plan.downMbit) * 100)}% van ${plan.downMbit}</small>` : ''}</div><div><small>Upload</small><b>${lastR ? mbit(lastR.up) : '–'}</b> <span>Mbit/s</span>${lastR ? `<small>${mbs(lastR.up)} MB/s · ${Math.round((lastR.up / 1e6 / plan.upMbit) * 100)}% van ${plan.upMbit}</small>` : ''}</div><div><small>Ping</small><b>${lastR && lastR.ping != null ? Math.round(lastR.ping) : '–'}</b> <span>ms</span></div></div>
+      ${err ? `<p class="speed-err" style="margin-top:10px">${icon('alert', 'sm')}Meting mislukt: ${esc(err.error)}</p>` : ''}
+      <div class="row" style="margin-top:12px"><span class="faint small grow">${lastR ? `${esc(measuredAt(lastR.at))}${lastR.server ? ` · ${esc(lastR.server)}` : ''}` : 'Nog niet getest'}${d.everyMin ? ` · automatisch ${d.everyMin === 60 ? 'elk uur' : d.everyMin % 60 === 0 ? `om de ${d.everyMin / 60} uur` : `om de ${d.everyMin} min`}` : ''}</span><button class="btn pri" data-dospeed ${d.busy ? 'disabled' : ''}>${d.busy ? '<span class="spinner"></span>Bezig…' : `${icon('play', 'sm')}Test starten`}</button></div>
+      ${hist.length > 2 ? `<div class="bars" style="height:70px">${hist.map((h) => `<div class="bc" title="${esc(speedTxt(h.down))} · ${esc(ago(h.at))}"><i style="height:${(h.down / Math.max(...hist.map((x) => x.down))) * 100}%"></i></div>`).join('')}</div>` : ''}`;
   }
   async function oc() {
     try { const o = await api('GET', '/api/server/opencloud');
@@ -246,14 +249,14 @@ function maintTab(body) {
     const c = e.target.closest('[data-doclean]');
     if (c) { if (!(await confirmSheet('Oude Docker-images en bouwcache wissen? Draaiende sites en je bestanden blijven staan.', { ok: 'Opruimen' }))) return; c.disabled = true; c.innerHTML = '<span class="spinner"></span>Opruimen…'; try { const r = await api('POST', '/api/server/cleanup'); toast(`${fmtBytes(r.freed || 0)} vrijgemaakt`, { icon: 'tick' }); } catch (x) { fail(x); } clean(); return; }
     const s = e.target.closest('[data-dospeed]');
-    if (s) { s.disabled = true; s.innerHTML = '<span class="spinner"></span>Meten… (± 30 s)'; try { const r = await api('POST', '/api/server/speedtest'); speed(r); } catch (x) { fail(x); speed(); } return; }
+    if (s) { s.disabled = true; s.innerHTML = '<span class="spinner"></span>Meten… (± 30 s)'; try { await api('POST', '/api/server/speedtest'); } catch (x) { fail(x); } speed(); return; }
     if (e.target.closest('[data-reboot]')) {
       if (!(await confirmSheet('Je server herstart nu. Alles is 1 à 2 minuten offline (ook dit paneel). Je krijgt een melding als hij terug is.', { title: 'Server herstarten?', ok: 'Herstarten', danger: true }))) return;
       try { await api('POST', '/api/server/reboot'); rebootWait(); } catch (x) { fail(x); }
     }
   });
   clean(); speed(); oc();
-  const un = Live.on('speedtest', (en) => speed(en));
+  const un = Live.on('speedtest', debounce(() => speed(), 300));
   return () => un();
 }
 function rebootWait() {

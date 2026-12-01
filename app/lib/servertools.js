@@ -4,6 +4,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const os = require('os');
+const { execFile } = require('child_process');
 
 module.exports = function servertools(ctx) {
   const { CFG, DEMO, store, wrap, bad, run, broadcast } = ctx;
@@ -24,54 +25,62 @@ module.exports = function servertools(ctx) {
     return { reclaimable: parts.reduce((a, p) => a + p.size, 0), parts };
   }
   // ------------------------------------------------------------ snelheidstest
-  const speeds = () => store.read('speedtests', []);
+  // Meten met speedtest-cli (speedtest.net). Het verbruikt bandbreedte, dus: alleen op vraag, en
+  // hooguit om de SPEEDTEST_INTERVAL_MIN minuten automatisch. Een mislukte meting wordt apart bewaard
+  // ("Meting mislukt: ...") en nooit als 0 Mbit/s.
+  // oude metingen van de vroegere (kapotte) test gaven ±0 terug: die tellen niet mee
+  const speeds = () => store.read('speedtests', []).filter((e) => e.down > 1e5 && e.up > 1e4);
+  const lastError = () => store.read('speedtest-error', null);
+  const plan = () => ({ downMbit: CFG.planDownMbit, upMbit: CFG.planUpMbit });
   let speedBusy = false;
-  async function speedtest() {
+  const lastAttempt = () => Math.max((speeds().slice(-1)[0] || {}).at || 0, (lastError() || {}).at || 0);
+  const nextAuto = () => (CFG.speedtestEveryMin ? lastAttempt() + CFG.speedtestEveryMin * 60e3 : null);
+  function speedState() {
+    const h = speeds(); const last = h[h.length - 1] || null; const err = lastError();
+    return { busy: speedBusy, last, error: err && (!last || err.at > last.at) ? err : null, history: h, plan: plan(), everyMin: CFG.speedtestEveryMin, nextAuto: nextAuto() };
+  }
+  function speedtestCli() {
+    return new Promise((resolve, reject) => {
+      execFile('speedtest-cli', ['--json', '--secure'], { timeout: 120e3, maxBuffer: 1e6 }, (e, out, err) => {
+        const why = (s) => String(s || '').split('\n').map((l) => l.replace(/^ERROR:\s*/i, '').trim()).filter(Boolean).pop() || '';
+        if (e && e.code === 'ENOENT') return reject(new Error('speedtest-cli is niet geïnstalleerd in de container (bouw het paneel opnieuw)'));
+        if (e && e.killed) return reject(new Error('de test duurde langer dan 2 minuten'));
+        if (e) return reject(new Error(why(err) || why(out) || e.message));
+        let j; try { j = JSON.parse(out); } catch { return reject(new Error(`onverwacht antwoord van speedtest-cli: ${why(out || err).slice(0, 120)}`)); }
+        const down = Number(j.download), up = Number(j.upload), ping = Number(j.ping);
+        if (!(down > 0) || !(up > 0)) return reject(new Error(`speedtest-cli gaf geen bruikbare snelheid (download ${j.download}, upload ${j.upload})`));
+        resolve({ down, up, ping: ping > 0 ? ping : null, server: j.server ? [j.server.sponsor, j.server.name].filter(Boolean).join(', ') : '', isp: (j.client && j.client.isp) || '' });
+      });
+    });
+  }
+  async function speedtest({ auto = false } = {}) {
     if (speedBusy) throw bad('De snelheidstest loopt al');
-    speedBusy = true;
+    speedBusy = true; broadcast('speedtest', { busy: true });
     try {
       let res;
-      if (DEMO) { await new Promise((r) => setTimeout(r, 2500)); res = { down: 380e6 + Math.random() * 60e6, up: 34e6 + Math.random() * 8e6, ping: 8 + Math.random() * 4 }; }
-      else {
-        const base = 'https://speed.cloudflare.com';
-        // ping: kleinste van 5 kleine verzoeken
-        const pings = [];
-        for (let i = 0; i < 5; i++) { const t = performance.now(); try { const r = await fetch(`${base}/__down?bytes=0`, { cache: 'no-store', signal: AbortSignal.timeout(5000) }); await r.arrayBuffer(); pings.push(performance.now() - t); } catch { /* */ } }
-        // download: 8 verbindingen tegelijk, 10 seconden lang. De eerste 1,5 s (opstarten) telt niet mee,
-        // anders meet je op een snelle lijn vooral de opstarttijd en lijkt je internet trager dan het is.
-        const dl = async () => {
-          const stop = new AbortController(); const t0 = performance.now(); const WARM = 1500, DUR = 10000;
-          let counted = 0, tStart = null;
-          const timer = setTimeout(() => stop.abort(), DUR);
-          await Promise.all(Array.from({ length: 8 }, async () => {
-            while (!stop.signal.aborted) {
-              try {
-                const r = await fetch(`${base}/__down?bytes=100000000`, { cache: 'no-store', signal: stop.signal });
-                for await (const c of r.body) { const now = performance.now(); if (now - t0 >= WARM) { if (tStart == null) tStart = now; counted += c.length; } }
-              } catch { break; }
-            }
-          }));
-          clearTimeout(timer);
-          const secs = tStart == null ? 0 : (performance.now() - tStart) / 1000;
-          return secs > 0.5 ? (counted * 8) / secs : 0;
-        };
-        // upload: 4 verbindingen tegelijk, telkens 10 MB, 8 seconden lang
-        const ul = async () => {
-          const chunk = Buffer.alloc(10e6, 'a'); const t0 = performance.now(); let bytes = 0;
-          await Promise.all(Array.from({ length: 4 }, async () => {
-            while (performance.now() - t0 < 8000) { try { await fetch(`${base}/__up`, { method: 'POST', body: chunk, signal: AbortSignal.timeout(15000) }); bytes += chunk.length; } catch { break; } }
-          }));
-          return (bytes * 8) / ((performance.now() - t0) / 1000);
-        };
-        const down = await dl(); const up = await ul();
-        if (!down && !up) throw bad('De snelheidstest lukte niet (geen internet?)');
-        res = { down, up, ping: pings.length ? Math.min(...pings) : null };
+      try {
+        if (DEMO) { await new Promise((r) => setTimeout(r, 2500)); res = { down: 95e6 + Math.random() * 12e6, up: 9.5e6 + Math.random() * 1.5e6, ping: 12 + Math.random() * 4, server: 'Demo, Brussel', isp: 'Demo ISP' }; }
+        else res = await speedtestCli();
+      } catch (e) {
+        const err = { at: Date.now(), error: String(e.message || e).slice(0, 300), auto };
+        store.write('speedtest-error', err);
+        console.warn(`[snelheidstest] mislukt: ${err.error}`);
+        broadcast('speedtest', { busy: false, error: err });
+        throw bad(`Meting mislukt: ${err.error}`);
       }
-      const entry = { at: Date.now(), down: Math.round(res.down), up: Math.round(res.up), ping: res.ping == null ? null : Math.round(res.ping * 10) / 10 };
+      // bits per seconde, zoals speedtest-cli ze geeft (1 Mbit/s = 1e6, 1 MB/s = 8e6)
+      const entry = { at: Date.now(), down: Math.round(res.down), up: Math.round(res.up), ping: res.ping == null ? null : Math.round(res.ping * 10) / 10, server: res.server, isp: res.isp, auto };
       store.update('speedtests', [], (l) => { l.push(entry); if (l.length > 30) l.splice(0, l.length - 30); });
-      broadcast('speedtest', entry);
+      broadcast('speedtest', { busy: false, last: entry });
       return entry;
     } finally { speedBusy = false; }
+  }
+  // automatisch: elke 5 minuten kijken of de laatste poging (gelukt of niet) oud genoeg is
+  if (CFG.speedtestEveryMin && !DEMO) {
+    setTimeout(() => {
+      const tick = () => { const n = nextAuto(); if (!speedBusy && n != null && Date.now() >= n) speedtest({ auto: true }).catch(() => {}); };
+      tick(); setInterval(tick, 5 * 60e3).unref();
+    }, 3 * 60e3).unref(); // niet meteen bij het opstarten
   }
   // ------------------------------------------------------------ OpenCloud
   let ocCache = { t: 0, data: null };
@@ -226,7 +235,7 @@ module.exports = function servertools(ctx) {
       ctx.notify.send('server', { title: 'Opgeruimd', body: `${(freed / 1e9).toFixed(1)} GB vrijgemaakt`, inFeed: true, level: 'ok' }).catch(() => {});
       res.json({ freed });
     }));
-    app.get('/api/server/speedtest', (req, res) => res.json({ busy: speedBusy, history: speeds() }));
+    app.get('/api/server/speedtest', (req, res) => res.json(speedState()));
     app.post('/api/server/speedtest', wrap(async (req, res) => res.json(await speedtest())));
     app.get('/api/server/opencloud', wrap(async (req, res) => res.json(await opencloud())));
     app.get('/api/server/processes', wrap(async (req, res) => res.json(await processes())));
@@ -242,5 +251,5 @@ module.exports = function servertools(ctx) {
       res.json({ hostname: CFG.hostName, uptime: os.uptime(), ...live });
     }));
   }
-  return { routes, cleanupInfo, speedtest, opencloud, processes, diskLayout, reboot };
+  return { routes, cleanupInfo, speedtest, speedState, opencloud, processes, diskLayout, reboot };
 };

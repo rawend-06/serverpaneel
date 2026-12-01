@@ -1,5 +1,5 @@
 /* Overzicht 3.0: je server als levende kern in het midden, met links en rechts de widgets die je zelf kiest. */
-import { $, $$, esc, icon, api, toast, fail, hm, sod, addDays, until, greet, fmtBytes, fmtUptime, dayLabel, debounce, evColors, ls, bus, isMobile } from '../core.js';
+import { $, $$, esc, icon, api, toast, fail, hm, sod, addDays, until, greet, fmtBytes, fmtUptime, dayLabel, debounce, evColors, ls, bus, isMobile, speedTxt, mbsTxt, measuredAt, infoTip } from '../core.js';
 import * as Live from '../live.js';
 import { pushState, enablePush } from '../main.js';
 import { openEvent } from './agenda.js';
@@ -7,13 +7,13 @@ import { editTask } from './tasks.js';
 
 // widgetbibliotheek: [id, titel, uitleg, icoon]
 const LIB = [
-  ['internet', 'Internet', 'Snelheid in MB/s, kabel en snelheidstest', 'wifi'],
+  ['internet', 'Internet', 'Snelheidstest tegenover je abonnement, en je kabel', 'wifi'],
   ['sites', 'Websites', 'Status en reactietijd van je sites', 'globe'],
   ['containers', 'Containers', 'Wat draait er, met herstartknop', 'box'],
   ['today', 'Vandaag', 'Je afspraken van vandaag', 'cal'],
   ['tasks', 'Taken', 'Afvinken zonder de pagina te openen', 'tasks'],
   ['actions', 'Snel doen', 'Uploaden, terminal, opruimen…', 'bolt'],
-  ['net', 'Netwerk live', 'Download en upload in MB/s', 'activity'],
+  ['net', 'Netwerk live', 'Huidig verkeer in MB/s (niet je maximale snelheid)', 'activity'],
   ['energy', 'Energie', 'Verbruik nu en wat het kost', 'bolt'],
   ['alerts', 'Meldingen', 'Wat er gebeurd is op je server', 'bell'],
   ['security', 'Beveiliging', 'Firewall en wat er tegengehouden werd', 'shield'],
@@ -185,7 +185,7 @@ export default async function dashboard(root, ctx) {
     today: { meta: () => dayLabel(Date.now()), link: '#/agenda', body: () => '<div class="tl" data-tl>' + spin() + '</div>', after: loadToday },
     tasks: { meta: () => '', link: '#/taken', body: () => `<div data-tasks>${spin()}</div><form class="addrow" data-addtask style="margin-top:auto">${icon('plus', 'sm')}<input placeholder="Taak toevoegen…" enterkeyhint="done" aria-label="Taak toevoegen"></form>`, after: loadTasks },
     actions: { body: () => `<div class="wacts">${ACTIONS.map(([l, ic, url]) => `<a href="${url}">${icon(ic, 'sm')}${esc(l)}</a>`).join('')}</div>` },
-    net: { meta: () => 'live', body: () => '<div data-net class="col" style="gap:6px;flex:1;min-height:0"></div>', after: renderLive },
+    net: { meta: () => 'live', body: () => `<div data-net class="col" style="gap:6px;flex:1;min-height:0"></div><p class="tiny muted row" style="margin:4px 0 0;gap:2px;align-items:center">Huidig verkeer, niet je maximale snelheid${infoTip('Dit is het verkeer dat nu over je netwerkkaart gaat, niet de maximale snelheid van je internet. Die meet je met de snelheidstest bij Internet.')}</p>`, after: renderLive },
     energy: { meta: () => 'nu', link: '#/energie', body: () => `<div data-energy class="col" style="gap:8px;flex:1">${spin()}</div>`, after: loadEnergy },
     alerts: { meta: () => { const u = notes.filter((n) => !n.read).length; return u ? `${u} nieuw` : ''; }, body: () => (notes.length ? notes.slice(0, 8).map((n) => `<a class="wl" href="${esc(n.url || '#/')}"><span class="dt ${n.level === 'error' || n.level === 'warn' ? 'c' : n.read ? 'n' : ''}"></span><b>${esc(n.title)}</b><small>${esc(dayLabel(n.at))} ${hm(n.at)}</small></a>`).join('') : `<div class="ok muted small" style="padding:6px 0">${icon('shield', 'sm')} Alles rustig.</div>`) },
     security: { link: '#/firewall', body: () => `<div data-sec>${spin()}</div>`, after: loadSecurity },
@@ -262,7 +262,7 @@ export default async function dashboard(root, ctx) {
     const max = Math.max(1, ...rx, ...tx);
     const pts = (a) => a.map((v, i) => `${(i / Math.max(1, a.length - 1)) * 600},${135 - (v / max) * 120}`);
     const r = pts(rx);
-    el.innerHTML = `<div class="row small" style="gap:14px;font-weight:700"><span class="num"><span style="color:var(--p)">↓</span> ${nl(now(rx))} MB/s</span><span class="num"><span style="color:var(--coral)">↑</span> ${nl(now(tx))} MB/s</span></div>
+    el.innerHTML = `<div class="row small" style="gap:14px;font-weight:700;align-items:center"><span class="num"><span style="color:var(--p)">↓</span> ${nl(now(rx))} MB/s</span><span class="num"><span style="color:var(--coral)">↑</span> ${nl(now(tx))} MB/s</span></div>
       <div class="wnet">${r.length > 1 ? `<svg viewBox="0 0 600 140" preserveAspectRatio="none" role="img" aria-label="Netwerkverkeer"><path d="M0,140 L${r.join(' L')} L600,140 Z" fill="var(--pS)"/><polyline points="${r.join(' ')}" fill="none" stroke="var(--p)" stroke-width="2.5" stroke-linejoin="round"/><polyline points="${pts(tx).join(' ')}" fill="none" stroke="var(--coral)" stroke-width="2" stroke-dasharray="4 4" stroke-linejoin="round"/></svg>` : '<p class="muted small">Metingen komen binnen…</p>'}</div>`;
   }
   async function loadEnergy() {
@@ -290,27 +290,34 @@ export default async function dashboard(root, ctx) {
   async function loadInternet() {
     const el = $('[data-inet]', root); if (!el) return;
     let n; try { n = await api('GET', '/api/network'); } catch (x) { el.innerHTML = `<p class="muted small">${esc(x.message)}</p>`; return; }
-    const link = (n.links || [])[0]; const max = link && link.speed ? link.speed / 8 : null; // MB/s die de kabel aankan
-    const sp = n.speed; const down = sp ? sp.down / 8e6 : null, up = sp ? sp.up / 8e6 : null;
-    const pct = down != null && max ? Math.min(1, down / max) : 0;
-    const slow = down != null && max && pct < 0.7;
+    const link = (n.links || [])[0]; const plan = n.plan || { downMbit: 100, upMbit: 10 };
+    const sp = n.speed; const err = n.speedError;
+    // vergelijken met je abonnement, niet met de kabel (1 Gbit/s kabel is geen 1 Gbit/s internet)
+    const pct = sp ? Math.min(1, sp.down / 1e6 / plan.downMbit) : 0;
+    const slow = sp && pct < 0.7;
+    const mbit = (v) => (v >= 1000 ? `${nl(v / 1000, v % 1000 ? 1 : 0)} Gbit/s` : `${v} Mbit/s`);
     el.innerHTML = `<div class="row" style="gap:14px;align-items:center">
-        <div class="ig"><svg viewBox="0 0 120 72" width="120" height="72" role="img" aria-label="Gemeten ${down == null ? 'nog niet' : `${nl(down)} MB/s`}"><path d="M12 64 A48 48 0 0 1 108 64" fill="none" stroke="var(--card2)" stroke-width="10" stroke-linecap="round"/><path class="ig-v" d="M12 64 A48 48 0 0 1 108 64" fill="none" stroke="${slow ? 'var(--coral)' : 'var(--p)'}" stroke-width="10" stroke-linecap="round" stroke-dasharray="150.8" stroke-dashoffset="${(150.8 * (1 - pct)).toFixed(1)}"/></svg><span><b class="num">${down == null ? '–' : nl(down)}</b><small>MB/s down</small></span></div>
+        <div class="ig"><svg viewBox="0 0 120 72" width="120" height="72" role="img" aria-label="Gemeten ${sp ? speedTxt(sp.down) : 'nog niet'}"><path d="M12 64 A48 48 0 0 1 108 64" fill="none" stroke="var(--card2)" stroke-width="10" stroke-linecap="round"/><path class="ig-v" d="M12 64 A48 48 0 0 1 108 64" fill="none" stroke="${slow ? 'var(--coral)' : 'var(--p)'}" stroke-width="10" stroke-linecap="round" stroke-dasharray="150.8" stroke-dashoffset="${(150.8 * (1 - pct)).toFixed(1)}"/></svg><span><b class="num">${sp ? nl(sp.down / 1e6, 0) : '–'}</b><small>Mbit/s down</small></span></div>
         <div class="col grow small" style="gap:3px">
-          <div class="row" style="justify-content:space-between"><span class="muted">Upload</span><b class="num">${up == null ? '–' : `${nl(up)} MB/s`}</b></div>
+          <div class="row" style="justify-content:space-between"><span class="muted">Download</span><b class="num">${sp ? mbsTxt(sp.down) : '–'}</b></div>
+          <div class="row" style="justify-content:space-between"><span class="muted">Upload</span><b class="num">${sp ? speedTxt(sp.up) : '–'}</b></div>
           <div class="row" style="justify-content:space-between"><span class="muted">Ping</span><b class="num">${sp && sp.ping != null ? `${Math.round(sp.ping)} ms` : '–'}</b></div>
-          <div class="row" style="justify-content:space-between"><span class="muted">${link ? (link.kind === 'wifi' ? 'Wifi' : 'Kabel') : 'Verbinding'}</span><b>${link && link.speed ? (link.speed >= 1000 ? `${link.speed / 1000} Gbit/s` : `${link.speed} Mbit/s`) : '–'}</b></div>
-          <div class="row" style="justify-content:space-between"><span class="muted">Max via ${link && link.kind === 'wifi' ? 'wifi' : 'kabel'}</span><b class="num">${max ? `${nl(max, 0)} MB/s` : '–'}</b></div>
+          <div class="row" style="justify-content:space-between"><span class="muted" title="Je abonnement: ${plan.downMbit} Mbit/s down, ${plan.upMbit} Mbit/s up">Van ${plan.downMbit} Mbit/s</span><b class="num">${sp ? `${Math.round((sp.down / 1e6 / plan.downMbit) * 100)}%` : '–'}</b></div>
+          <div class="row" style="justify-content:space-between"><span class="muted">${link ? (link.kind === 'wifi' ? 'Wifi' : 'Kabel') : 'Verbinding'}</span><b>${link && link.speed ? mbit(link.speed) : '–'}</b></div>
         </div></div>
-      ${link && link.speed && link.speed < 1000 ? `<div class="att3-warn">${icon('alert', 'sm')}Je kabel werkt maar op ${link.speed} Mbit/s (max ${nl(link.speed / 8, 0)} MB/s). Probeer een andere kabel (Cat5e of beter) of poort.</div>` : slow ? `<div class="att3-warn">${icon('alert', 'sm')}Je haalt ${Math.round(pct * 100)}% van wat de kabel aankan. <a href="#/netwerk">Waarom?</a></div>` : ''}
-      <button class="btn sm block" data-speedrun style="margin-top:auto">${icon('refresh', 'sm')}${sp ? 'Opnieuw meten' : 'Snelheid meten'}</button>`;
+      ${err ? `<div class="att3-warn">${icon('alert', 'sm')}<span>Meting mislukt: ${esc(err.error)}<br><span style="font-weight:500">${esc(measuredAt(err.at).replace('gemeten', 'geprobeerd'))}${sp ? ` · hierboven staat de vorige meting` : ''}</span></span></div>`
+        : link && link.speed && link.speed < 1000 ? `<div class="att3-warn">${icon('alert', 'sm')}Je kabel werkt maar op ${link.speed} Mbit/s. Probeer een andere kabel (Cat5e of beter) of poort.</div>`
+        : slow ? `<div class="att3-warn">${icon('alert', 'sm')}Je haalt ${Math.round(pct * 100)}% van je abonnement (${plan.downMbit} Mbit/s). <a href="#/netwerk">Waarom?</a></div>` : ''}
+      <div class="row" style="gap:8px;margin-top:auto;align-items:center"><span class="muted small grow">${sp ? esc(measuredAt(sp.at)) : 'nog niet gemeten'}</span>
+      <button class="btn sm" data-speedrun ${n.speedBusy ? 'disabled' : ''}>${n.speedBusy ? '<span class="spinner"></span>Meten…' : `${icon('refresh', 'sm')}${sp ? 'Opnieuw meten' : 'Snelheid meten'}`}</button></div>`;
   }
   async function loadSpeed() {
     const el = $('[data-speed]', root); if (!el) return;
     let s; try { s = await api('GET', '/api/server/speedtest'); } catch { return; }
-    const l = s.history[s.history.length - 1];
-    el.innerHTML = l ? `<div class="row" style="gap:16px"><span><span class="wbig" style="color:var(--p)">${nl(l.down / 8e6)}</span><br><span class="muted small">MB/s down</span></span><span><span class="wbig" style="color:var(--coral)">${nl(l.up / 8e6)}</span><br><span class="muted small">MB/s up</span></span>${l.ping != null ? `<span><span class="wbig">${Math.round(l.ping)}</span><br><span class="muted small">ms</span></span>` : ''}</div><p class="muted small" style="margin-top:6px">${esc(dayLabel(l.at))} ${hm(l.at)}</p><button class="btn sm" data-speedrun style="margin-top:8px">${icon('refresh', 'sm')}Opnieuw meten</button>`
-      : `<p class="muted small">Nog niet gemeten.</p><button class="btn sm pri" data-speedrun style="margin-top:8px">Nu meten</button>`;
+    const l = s.last; const err = s.error;
+    el.innerHTML = (l ? `<div class="row" style="gap:16px"><span><span class="wbig" style="color:var(--p)">${nl(l.down / 1e6, 0)}</span><br><span class="muted small">Mbit/s down · ${mbsTxt(l.down)}</span></span><span><span class="wbig" style="color:var(--coral)">${nl(l.up / 1e6, 1)}</span><br><span class="muted small">Mbit/s up · ${mbsTxt(l.up)}</span></span>${l.ping != null ? `<span><span class="wbig">${Math.round(l.ping)}</span><br><span class="muted small">ms</span></span>` : ''}</div><p class="muted small" style="margin-top:6px">${esc(measuredAt(l.at))}</p>` : '<p class="muted small">Nog niet gemeten.</p>')
+      + (err ? `<p class="speed-err" style="margin-top:6px">${icon('alert', 'sm')}Meting mislukt: ${esc(err.error)}</p>` : '')
+      + `<button class="btn sm ${l ? '' : 'pri'}" data-speedrun style="margin-top:8px" ${s.busy ? 'disabled' : ''}>${s.busy ? '<span class="spinner"></span>Meten…' : `${icon('refresh', 'sm')}${l ? 'Opnieuw meten' : 'Nu meten'}`}</button>`;
   }
   async function loadCountdowns() {
     const el = $('[data-cd]', root); if (!el) return;
@@ -366,7 +373,7 @@ export default async function dashboard(root, ctx) {
     const wk = e.target.closest('[data-wake]');
     if (wk) { wk.disabled = true; try { await api('POST', `/api/devices/wol/${wk.dataset.wake}/wake`); toast('Signaal verstuurd – de computer start zo'); setTimeout(loadDevices, 15000); } catch (x) { fail(x); wk.disabled = false; } return; }
     const sp = e.target.closest('[data-speedrun]');
-    if (sp) { sp.disabled = true; sp.innerHTML = '<span class="spinner"></span>Meten…'; try { await api('POST', '/api/server/speedtest'); } catch (x) { fail(x); } loadSpeed(); loadInternet(); }
+    if (sp) { sp.disabled = true; sp.innerHTML = '<span class="spinner"></span>Meten… (± 30 s)'; try { await api('POST', '/api/server/speedtest'); } catch (x) { fail(x); } loadSpeed(); loadInternet(); }
   });
 
   // meldingen aanzetten (eenmalige uitnodiging)
@@ -386,6 +393,7 @@ export default async function dashboard(root, ctx) {
   unsubs.push(Live.on('containers', (map) => { if (!containerList) return; for (const c of containerList) if (map[c.name]) c.stats = map[c.name]; refresh('containers'); }));
   unsubs.push(Live.on('agenda', debounce(() => { loadToday(); loadTasks(); }, 500)));
   unsubs.push(Live.on('countdowns', loadCountdowns));
+  unsubs.push(Live.on('speedtest', debounce(() => { if (chosen.includes('internet')) loadInternet(); loadSpeed(); }, 300)));
   unsubs.push(Live.on('notes', (d) => { if (!d || d.from !== 'dash') loadNote(); }));
   unsubs.push(bus.on('changed', () => { loadToday(); loadTasks(); loadCountdowns(); }));
   timers.push(setInterval(() => { if (document.hidden) return; refresh('disks'); }, 30000));
