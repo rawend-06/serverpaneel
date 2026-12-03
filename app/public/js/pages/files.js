@@ -1,20 +1,21 @@
 /* Bestanden: alles in je home-map bekijken, bewerken, uploaden en downloaden – zonder FTP of SSH. */
-import { $, $$, esc, icon, api, toast, fail, fmtBytes, ago, confirmSheet, prompt, sheet, emptyState, debounce, ls } from '../core.js';
+import { $, $$, esc, icon, api, toast, fail, fmtBytes, ago, confirmSheet, prompt, sheet, emptyState, debounce, ls, skel } from '../core.js';
 
 const TEXT_EXT = /\.(txt|md|json|ya?ml|env|conf|cfg|ini|toml|caddy|js|mjs|cjs|ts|tsx|jsx|css|scss|html?|xml|svg|sh|bash|py|rb|php|go|rs|java|c|h|cpp|sql|csv|log|service|dockerignore|gitignore|htaccess)$|^(Dockerfile|Caddyfile|Makefile|\.env.*|README.*|LICENSE)$/i;
 
 export default async function filesPage(root, ctx) {
   let cur = null, sel = new Set(), q = '', editor = null;
   const fav = () => ls.get('files-fav', []);
+  ctx.layout('desk', 'files');
   root.innerHTML = `
-    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="grow"><h1>Bestanden</h1><p>Alles op je server, zonder FTP of SSH</p></div>
+    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="ib hero">${icon('folder')}</div><div class="grow"><h1>Bestanden</h1><p>Alles op je server, zonder FTP of SSH</p></div>
       <div class="actions"><button class="btn keep" data-mkdir>${icon('folder', 'sm')}<span class="desk-only">Nieuwe map</span></button><button class="btn keep" data-newfile>${icon('file', 'sm')}<span class="desk-only">Nieuw bestand</span></button><label class="btn pri keep">${icon('upload', 'sm')}<span class="desk-only">Uploaden</span><input type="file" multiple hidden data-up></label></div></div>
-    <div class="files-layout">
+    <div class="files-layout fill">
       <aside class="card files-side"><div class="sec-l">Snel naar</div><div data-places></div><div class="sec-l" style="margin-top:10px">Favorieten</div><div data-favs></div><div class="files-disk" data-disk></div><button class="btn sm line block" data-trash style="margin-top:8px">${icon('trash', 'sm')}Prullenbak</button></aside>
       <section class="card pad0 files-main" data-drop>
         <div class="files-bar"><nav class="crumbs" data-crumbs aria-label="Pad"></nav><label class="sbox sm">${icon('search', 'sm')}<input data-q placeholder="Zoek in deze map" aria-label="Zoek in deze map"></label></div>
         <div class="files-sel hidden" data-selbar></div>
-        <div class="files-list" data-list><div class="row muted" style="padding:20px"><span class="spinner"></span>Laden…</div></div>
+        <div class="files-list" data-list><div style="padding:12px 16px">${skel(6)}</div></div>
       </section>
     </div>`;
   ctx.setFab(null, { hide: true });

@@ -1,5 +1,5 @@
 /* Live-verbinding met de server (Server-Sent Events): de server duwt zelf alles door wat verandert. */
-const EVENTS = ['stats', 'containers', 'sites', 'agenda', 'notes', 'expenses', 'countdowns', 'clipboard', 'shares', 'notifications', 'settings', 'speedtest', 'opencloud'];
+const EVENTS = ['stats', 'containers', 'sites', 'agenda', 'notes', 'expenses', 'countdowns', 'clipboard', 'shares', 'notifications', 'settings', 'speedtest', 'opencloud', 'printer', 'maint'];
 let es = null, retryT = null, connected = false, wanted = false;
 const handlers = new Map();
 export const last = {};

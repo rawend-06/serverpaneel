@@ -6,7 +6,7 @@ const FROM_LABEL = { lan: 'Alleen thuisnetwerk', tailscale: 'Alleen Tailscale', 
 export default async function firewallPage(root, ctx) {
   let fw = null;
   root.innerHTML = `
-    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="grow"><h1>Firewall en poorten</h1><p>Alles dicht, behalve wat jij openzet</p></div>
+    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="ib hero">${icon('shield')}</div><div class="grow"><h1>Firewall en poorten</h1><p>Alles dicht, behalve wat jij openzet</p></div>
       <div class="actions"><button class="btn keep" data-r>${icon('refresh', 'sm')}<span class="desk-only">Vernieuwen</span></button><button class="btn keep" data-toggle>…</button></div></div>
     <div data-body><div class="row muted" style="padding:20px"><span class="spinner"></span>Firewall uitlezen op je server…</div></div>`;
   ctx.setFab(null, { hide: true });

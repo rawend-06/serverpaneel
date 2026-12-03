@@ -532,7 +532,7 @@ async function siteStatus(site) {
 }
 
 // ---------------------------------------------------------------- metingen
-const metrics = require('./metrics')({ demo: DEMO, hostRoot: env('HOST_ROOT', '/hostfs') });
+const metrics = require('./metrics')({ demo: DEMO, hostRoot: env('HOST_ROOT', '/hostfs'), dataDir: CFG.dataDir });
 let dockerStatsCache = { t: 0, data: {} };
 async function dockerStats() {
   if (Date.now() - dockerStatsCache.t < 8000) return dockerStatsCache.data;
@@ -578,6 +578,8 @@ app.use((req, res, next) => {
 // 3) CSRF: POST/DELETE enkel vanaf het paneel zelf
 app.use((req, res, next) => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  // delen vanuit een andere app op de gsm (share target): geen herkomst, beschermd door de SameSite=Strict-cookie
+  if (req.path === '/share-target') return next();
   const origin = req.headers.origin;
   if (origin) {
     let h; try { h = new URL(origin).host; } catch { h = ''; }
@@ -661,6 +663,7 @@ const ctx = {
   auth: () => auth, saveAuth, checkPassword, hashPassword, verifyTotp, tooManyFailures, addFailure,
   sessionOf, sessionToken, createSession, selfImage, sites: () => sites, isBusy: (n) => busy.has(n),
   siteStatuses: (...a) => siteStatuses(...a), restartSite: (...a) => restartSite(...a),
+  publicIp: () => publicIp(), caddyDomains: () => { try { return parseCaddyfile().flatMap((b) => b.domains); } catch { return []; } },
 };
 ctx.calendar = require('./lib/calendar')(ctx);
 ctx.personal = require('./lib/personal')(ctx);
@@ -689,6 +692,8 @@ ctx.apps = require('./lib/apps')(ctx);
 ctx.databases = require('./lib/databases')(ctx);
 ctx.search = require('./lib/search')(ctx);
 ctx.network = require('./lib/network')(ctx);
+ctx.printer = require('./lib/printer')(ctx);
+ctx.maint = require('./lib/maint')(ctx);
 ctxReady = true;
 ctx.calendar.early(app);
 ctx.personal.early(app);
@@ -1008,7 +1013,7 @@ app.get('/api/live', (req, res) => {
 });
 
 app.get('/api/stats', wrap(async (req, res) => {
-  const range = ['15m', '1h', '24h', 'now'].includes(req.query.range) ? req.query.range : '1h';
+  const range = [...metrics.ranges, 'now'].includes(req.query.range) ? req.query.range : '1h';
   res.json({ ...metrics.snapshot(range), name: CFG.hostName, lanIp: CFG.hostLanIp, publicIp: range === 'now' ? undefined : await publicIp() });
 }));
 app.get('/api/jobs/:id', (req, res) => {
@@ -1435,7 +1440,7 @@ async function domainCheck(site) {
   const d = site.domain; if (!d) return { domain: '', checks: [] };
   if (DEMO) return { domain: d, at: Date.now(), checks: [
     { id: 'dns', ok: true, title: 'DuckDNS wijst naar je server', detail: `${d} → 81.82.x.x` },
-    { id: 'tls', ok: true, title: 'https-certificaat geldig', detail: "Let's Encrypt · tot 5 januari 2027", days: 90 },
+    { id: 'tls', ok: true, title: 'https-certificaat geldig', detail: "Let's Encrypt · tot 05/01/2027", days: 35 },
     { id: 'http', ok: true, title: 'Site reageert', detail: '200 OK · 84 ms' } ] };
   const dns = require('dns').promises; const tls = require('tls'); const https = require('https');
   const out = [];
@@ -1451,7 +1456,7 @@ async function domainCheck(site) {
     const sock = tls.connect({ host, port: 443, servername: d, rejectUnauthorized: false, timeout: 6000 }, () => {
       const c = sock.getPeerCertificate(); const valid = sock.authorized || (c && c.subjectaltname && c.subjectaltname.includes(d) && new Date(c.valid_to) > new Date());
       const days = c && c.valid_to ? Math.round((new Date(c.valid_to) - Date.now()) / 864e5) : null;
-      out.push({ id: 'tls', ok: !!valid && days > 7, warn: days != null && days <= 14, title: valid ? 'https-certificaat geldig' : 'Geen geldig https-certificaat', detail: c && c.valid_to ? `${(c.issuer && (c.issuer.O || c.issuer.CN)) || ''} · tot ${new Date(c.valid_to).toLocaleDateString('nl-BE', { day: 'numeric', month: 'long', year: 'numeric' })}` : (sock.authorizationError || 'geen certificaat'), days });
+      out.push({ id: 'tls', ok: !!valid && days > 7, warn: days != null && days <= 14, title: valid ? 'https-certificaat geldig' : 'Geen geldig https-certificaat', detail: c && c.valid_to ? `${(c.issuer && (c.issuer.O || c.issuer.CN)) || ''} · tot ${((d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`)(new Date(c.valid_to))}` : (sock.authorizationError || 'geen certificaat'), days });
       sock.end(); resolve();
     });
     sock.on('error', (e) => { out.push({ id: 'tls', ok: false, title: 'https werkt niet', detail: e.code === 'ECONNREFUSED' ? 'Caddy luistert niet op poort 443' : e.message }); resolve(); });
@@ -1558,7 +1563,7 @@ app.get('/api/sites/:name/logs/stream', (req, res) => {
 });
 
 // ---- routes van de onderdelen (allemaal achter inloggen)
-for (const m of ['calendar', 'personal', 'notify', 'servertools', 'security', 'terminal', 'files', 'hosttools', 'apps', 'databases', 'search', 'network']) ctx[m].routes(app);
+for (const m of ['calendar', 'personal', 'notify', 'servertools', 'security', 'terminal', 'files', 'hosttools', 'apps', 'databases', 'search', 'network', 'printer', 'maint']) ctx[m].routes(app);
 
 // multer/andere fouten netjes als JSON
 app.use((err, req, res, next) => {

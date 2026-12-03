@@ -1,5 +1,5 @@
 /* Agenda: dag, 3 dagen, week, maand, jaar en lijst. Slepen om te verplaatsen, onderkant slepen om langer te maken. */
-import { $, $$, h, esc, icon, api, toast, fail, sheet, choose, confirmSheet, menu, hm, ymd, sod, sow, addDays, sameDay, parseYmd, dayLabel, longDate, evColors, hexA, isMobile, IS_TOUCH, debounce, md, ls, pad, T, bus } from '../core.js';
+import { $, $$, h, esc, icon, api, toast, fail, sheet, choose, confirmSheet, menu, hm, ymd, sod, sow, addDays, sameDay, parseYmd, dayLabel, longDate, evColors, hexA, isMobile, IS_TOUCH, debounce, md, ls, pad, T, bus, skel } from '../core.js';
 import * as Live from '../live.js';
 
 let CALS = []; let SYNC = null; let SETTINGS = null;
@@ -17,35 +17,38 @@ async function loadSettings() { if (!SETTINGS) { try { SETTINGS = await api('GET
 bus.on('settings', (s) => { SETTINGS = s; });
 
 export default async function agenda(root, ctx) {
+  ctx.layout('all', 'cal');
+  root.innerHTML = `<div class="cal-page fill"><div class="cal-toolbar"><h1>Agenda</h1></div><div class="card fill"><div class="skel-list">${'<span class="skel" style="display:block;height:44px"></span>'.repeat(6)}</div></div></div>`;
   await Promise.all([loadCals(true), loadSettings()]);
   const mob = isMobile();
   let view = ctx.params[0] && VIEWS.some((v) => v[0] === ctx.params[0]) ? ctx.params[0] : ls.get('agendaView', mob ? 'day' : (SETTINGS.agendaView || 'week'));
   let anchor = ctx.params[1] ? parseYmd(ctx.params[1]) : sod();
   let events = []; let range = [0, 0];
   const hh = mob ? 54 : 48; // hoogte van één uur
-  root.innerHTML = `
+  ctx.layout('all', 'cal');
+  root.innerHTML = `<div class="cal-page fill">
     <div class="cal-toolbar">
       <button class="btn" data-today>Vandaag</button>
       <button class="iconbtn" data-prev aria-label="Vorige">${icon('left')}</button><button class="iconbtn" data-next aria-label="Volgende">${icon('right')}</button>
-      <h1 data-title></h1>
+      <h1 data-title>Agenda</h1>
       <div class="grow"></div>
       <div class="seg" data-views>${VIEWS.map(([k, l]) => `<button data-v="${k}">${l}</button>`).join('')}</div>
       <button class="iconbtn" data-search aria-label="Zoeken">${icon('search')}</button>
       <button class="btn pri" data-new>${icon('plus', 'sm')}Afspraak</button>
     </div>
-    <div class="m-cal-top" style="display:none;flex-direction:column;gap:10px;margin:-2px 0 12px">
-      <div class="row"><h1 data-mtitle style="font-size:22px;font-weight:700;letter-spacing:-.02em;cursor:pointer"></h1><div class="grow"></div>
+    <div class="m-cal-top">
+      <div class="row"><h1 data-mtitle style="font-size:20px;font-weight:750;letter-spacing:-.025em;cursor:pointer;display:flex;align-items:center;gap:4px"></h1><div class="grow"></div>
         <button class="iconbtn" data-today2 aria-label="Vandaag">${icon('cal')}</button><button class="iconbtn" data-search2 aria-label="Zoeken">${icon('search')}</button><button class="iconbtn" data-cals aria-label="Agenda's">${icon('layout')}</button></div>
       <div class="chips scroll" data-mviews>${VIEWS.map(([k, l]) => `<button class="chip" data-v="${k}">${l}</button>`).join('')}</div>
       <div data-strip></div>
     </div>
     <div class="cal-wrap">
-      <div class="cal-side col" style="gap:16px">
-        <div class="card mini" data-mini></div>
-        <div class="card cals-list" data-cals-list></div>
+      <div class="cal-side">
+        <div class="card mini" data-mini><span class="skel" style="display:block;height:200px"></span></div>
+        <div class="card cals-list tight" data-cals-list>${skel(4, { avatar: false })}</div>
       </div>
-      <div data-view style="min-width:0"></div>
-    </div>`;
+      <div class="cal-view" data-view><div class="card"><span class="skel blk" style="display:block;height:100%"></span></div></div>
+    </div></div>`;
   const viewEl = $('[data-view]', root);
 
   // ---------------------------------------------------------------- navigatie
@@ -213,7 +216,7 @@ export default async function agenda(root, ctx) {
   // ---------------------------------------------------------------- maand
   function renderMonth(from, list) {
     const cur = new Date(anchor).getMonth(); const now = Date.now();
-    let html = `<div class="card pad0"><div class="month">${['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'].map((d) => `<div class="dh">${d}</div>`).join('')}`;
+    let html = `<div class="card pad0 month-card"><div class="month">${['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'].map((d) => `<div class="dh">${d}</div>`).join('')}`;
     const max = mob ? 3 : 4;
     for (let i = 0; i < 42; i++) {
       const t = addDays(from, i), te = addDays(t, 1);
@@ -234,7 +237,7 @@ export default async function agenda(root, ctx) {
   function renderYear() {
     const y = new Date(anchor).getFullYear(); const count = {};
     for (const o of events) { for (let t = sod(o.start); t < o.end; t = addDays(t, 1)) { const k = ymd(t); count[k] = (count[k] || 0) + 1; if (o.allDay === false) break; } }
-    let html = '<div class="card"><div class="year">';
+    let html = '<div class="card year-card"><div class="year">';
     for (let m = 0; m < 12; m++) {
       const first = new Date(y, m, 1); const s = sow(first.getTime());
       let g = ['m', 'd', 'w', 'd', 'v', 'z', 'z'].map((x) => `<b>${x}</b>`).join('');
@@ -486,7 +489,7 @@ export async function editEvent(o, d, onChange) {
         <div class="rw">${icon('tag')}<input class="bare grow" name="categories" placeholder="Labels, met komma's" value="${esc(st.categories.join(', '))}"></div>
         <div class="rw">${icon('users')}<input class="bare grow" name="attendees" placeholder="Met wie (namen, met komma's)" value="${esc(st.attendees.join(', '))}"></div>
         <div class="rw">${icon('link')}<input class="bare grow" name="url" type="url" placeholder="Link" value="${esc(st.url || '')}"></div>
-        <div class="rw" style="flex-wrap:wrap">Kleur<div class="color-dots" style="margin-left:auto">${COLORS.map((c) => `<button type="button" class="${(st.color || '') === c ? 'on' : ''}" data-color="${c}" style="--c:${c || 'var(--line2)'}" title="${c ? c : 'Kleur van de agenda'}">${c ? '' : ''}</button>`).join('')}</div></div>
+        <div class="rw" style="flex-wrap:wrap">Kleur<div class="color-dots" style="margin-left:auto">${COLORS.map((c) => `<button type="button" class="${(st.color || '') === c ? 'on' : ''}" data-color="${c}" style="--c:${c || 'var(--line-2)'}" title="${c ? c : 'Kleur van de agenda'}">${c ? '' : ''}</button>`).join('')}</div></div>
       </div>
     </details>
     <div class="sec-title">Notities</div>
@@ -503,7 +506,7 @@ export async function editEvent(o, d, onChange) {
   }
   function drawAlarms() {
     const el = $('[data-alarms]', f);
-    el.innerHTML = st.alarms.map((a, i) => `<span data-ra="${i}">${esc(alarmLabel(a.min, st.allDay).replace(' vooraf', ''))} ${icon('x')}</span>`).join('') + `<span data-addalarm style="background:var(--card2);color:var(--muted)">${icon('plus')}</span>`;
+    el.innerHTML = st.alarms.map((a, i) => `<span data-ra="${i}">${esc(alarmLabel(a.min, st.allDay).replace(' vooraf', ''))} ${icon('x')}</span>`).join('') + `<span data-addalarm style="background:var(--card-2);color:var(--muted)">${icon('plus')}</span>`;
     $$('[data-ra]', el).forEach((c) => { c.onclick = () => { st.alarms.splice(Number(c.dataset.ra), 1); drawAlarms(); }; });
     $('[data-addalarm]', el).onclick = async () => {
       const opts = (st.allDay ? ALARMS_ALLDAY : ALARMS).filter((a) => !st.alarms.some((x) => x.min === a[0])).map((a) => ({ label: a[1], value: a[0] }));

@@ -13,10 +13,13 @@ const SHORT_KEEP = 3600;      // = 1 uur
 const MAX_POINTS = 600;       // grafieken krijgen maximaal zoveel punten (gemiddelden), sneller en even nauwkeurig op scherm
 const LONG_EVERY = 60000;     // elke minuut een gemiddelde
 const LONG_KEEP = 1440;       // = 24 uur
+const WEEK_EVERY = 15 * 60000; // elk kwartier een gemiddelde
+const WEEK_KEEP = 7 * 96;     // = 7 dagen
 const FIELDS = ['cpu', 'temp', 'mem', 'rx', 'tx', 'rd', 'wr'];
+const RANGES = { '5m': 5 * 60e3, '15m': 15 * 60e3, '1h': 3600e3, '24h': 24 * 3600e3, '7d': 7 * 24 * 3600e3 };
 const REAL_FS = new Set(['ext2', 'ext3', 'ext4', 'xfs', 'btrfs', 'zfs', 'vfat', 'exfat', 'ntfs', 'ntfs3', 'fuseblk', 'f2fs', 'jfs', 'reiserfs', 'nfs', 'nfs4', 'cifs', 'smb3', 'mergerfs', 'fuse.mergerfs']);
 
-module.exports = function createMetrics({ demo = false, hostRoot = '' } = {}) {
+module.exports = function createMetrics({ demo = false, hostRoot = '', dataDir = '' } = {}) {
   const HR = hostRoot && fs.existsSync(path.join(hostRoot, 'proc')) ? hostRoot : '';
   const hasProc = fs.existsSync('/proc/stat');
   const fake = !!demo; // nooit nepwaarden buiten de demo: ontbreekt iets, dan toont het paneel gewoon '–'
@@ -142,7 +145,20 @@ module.exports = function createMetrics({ demo = false, hostRoot = '' } = {}) {
 
   // ------------------------------------------------------------ meten + geschiedenis
   const listeners = new Set();
-  const short = [], long = []; let prev = null; let current = null; let lastLong = 0; let acc = [];
+  const short = [], long = [], week = []; let prev = null; let current = null; let lastLong = 0; let acc = []; let lastWeek = 0; let accW = [];
+  const avgOf = (rows, t) => { const a = { t }; for (const f of FIELDS) { const v = rows.map((r) => r[f]).filter((x) => x != null); a[f] = v.length ? Math.round((v.reduce((x, y) => x + y, 0) / v.length) * 10) / 10 : null; } return a; };
+  // geschiedenis bewaren (24 uur + 7 dagen), zodat de grafieken een herstart of update overleven
+  const HIST_FILE = dataDir ? path.join(dataDir, 'metrics-history.json') : '';
+  if (HIST_FILE && !fake) {
+    try {
+      const j = JSON.parse(fs.readFileSync(HIST_FILE, 'utf8')); const now = Date.now();
+      for (const r of j.long || []) if (now - r.t < LONG_KEEP * LONG_EVERY) long.push(r);
+      for (const r of j.week || []) if (now - r.t < WEEK_KEEP * WEEK_EVERY) week.push(r);
+      lastWeek = week.length ? week[week.length - 1].t : 0;
+    } catch { /* nog geen geschiedenis */ }
+  }
+  function saveHistory() { if (!HIST_FILE || fake) return; try { const t = `${HIST_FILE}.tmp`; fs.writeFileSync(t, JSON.stringify({ long, week })); fs.renameSync(t, HIST_FILE); } catch { /* volgende keer */ } }
+  if (HIST_FILE && !fake) { setInterval(saveHistory, 5 * 60e3).unref(); process.on('exit', saveHistory); }
   function sample() {
     const t = Date.now();
     let s;
@@ -172,14 +188,23 @@ module.exports = function createMetrics({ demo = false, hostRoot = '' } = {}) {
     short.push(row); if (short.length > SHORT_KEEP) short.shift();
     acc.push(row);
     if (t - lastLong >= LONG_EVERY) {
-      const avg = { t }; for (const f of FIELDS) { const v = acc.map((r) => r[f]).filter((x) => x != null); avg[f] = v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null; }
+      const avg = avgOf(acc, t);
       long.push(avg); if (long.length > LONG_KEEP) long.shift();
+      accW.push(avg);
       acc = []; lastLong = t;
+    }
+    if (t - lastWeek >= WEEK_EVERY && accW.length) {
+      week.push(avgOf(accW, t)); if (week.length > WEEK_KEEP) week.shift();
+      accW = []; lastWeek = t;
     }
   }
   // demo: geschiedenis vooraf vullen zodat de grafieken meteen gevuld zijn
   if (fake) {
     const now = Date.now();
+    for (let t = now - WEEK_KEEP * WEEK_EVERY; t < now - 24 * 3600e3; t += WEEK_EVERY) {
+      const s = fakeSample(t); const r = { t }; for (const f of FIELDS) r[f] = Math.round(s[f] * 10) / 10; week.push(r);
+    }
+    lastWeek = now;
     for (let t = now - LONG_KEEP * LONG_EVERY; t < now - SHORT_KEEP * SHORT_EVERY; t += LONG_EVERY) {
       const s = fakeSample(t); const r = { t }; for (const f of FIELDS) r[f] = Math.round(s[f] * 10) / 10; long.push(r);
     }
@@ -192,9 +217,12 @@ module.exports = function createMetrics({ demo = false, hostRoot = '' } = {}) {
   setInterval(sample, SHORT_EVERY).unref();
 
   function history(range) {
-    const src = range === '24h' ? long : short;
-    const from = Date.now() - (range === '15m' ? 15 * 60e3 : range === '24h' ? 24 * 3600e3 : 3600e3);
-    let rows = src.filter((r) => r.t >= from);
+    // 7 dagen: kwartiergemiddelden + het laatste stuk uit de minuten (zodat de lijn tot nu loopt)
+    const span = RANGES[range] || RANGES['1h'];
+    const from = Date.now() - span;
+    let rows;
+    if (range === '7d') { const lastW = week.length ? week[week.length - 1].t : 0; rows = [...week.filter((r) => r.t >= from), ...long.filter((r) => r.t > lastW)]; }
+    else rows = (range === '24h' ? long : short).filter((r) => r.t >= from);
     if (rows.length > MAX_POINTS) { // gemiddelden per groepje, zodat pieken niet verdwijnen in de lijn
       const size = Math.ceil(rows.length / MAX_POINTS); const out = [];
       for (let i = 0; i < rows.length; i += size) {
@@ -231,5 +259,5 @@ module.exports = function createMetrics({ demo = false, hostRoot = '' } = {}) {
   // live-pakketje (zonder geschiedenis) voor wie meeluistert
   function live() { const s = snapshot('now'); return { t: s.now && s.now.t, now: s.now, mem: s.mem, temps: s.temps, disks: s.disks, info: { uptime: s.info.uptime, load: s.info.load, mhz: s.info.mhz } }; }
   function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
-  return { snapshot, subscribe, live, fake, interval: SHORT_EVERY };
+  return { snapshot, subscribe, live, fake, interval: SHORT_EVERY, ranges: Object.keys(RANGES) };
 };

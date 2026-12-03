@@ -3,3 +3,6 @@ data
 .env
 caddy
 demo-data
+screenshots
+*.tar.gz
+*.zip

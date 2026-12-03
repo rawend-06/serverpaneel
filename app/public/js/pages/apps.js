@@ -5,7 +5,7 @@ import { domainField, bindDomain, watchJob } from './sites.js';
 export default async function appsPage(root, ctx) {
   let data = null, cat = 'Alle', q = '';
   root.innerHTML = `
-    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="grow"><h1>Apps-winkel</h1><p>Eén klik: het paneel maakt de container, het domein met https en de backup</p></div>
+    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="ib hero">${icon('store')}</div><div class="grow"><h1>Apps-winkel</h1><p>Eén klik: het paneel maakt de container, het domein met https en de backup</p></div>
       <div class="actions"><label class="sbox sm" style="width:240px">${icon('search', 'sm')}<input data-q placeholder="Zoek een app" aria-label="Zoek een app"></label></div></div>
     <div class="row wrap" data-cats style="gap:6px;margin-bottom:12px"></div>
     <div class="grid apps-grid" data-list><div class="row muted" style="padding:20px"><span class="spinner"></span>Laden…</div></div>
@@ -37,7 +37,7 @@ export default async function appsPage(root, ctx) {
         <label class="field"><span>Poort op je server</span><input name="port" inputmode="numeric" value="${a.port}" ${a.fixedPort ? 'disabled' : ''}>${a.portFree ? '' : '<span class="hint" style="color:var(--bad)">Deze poort is al in gebruik</span>'}</label>
         ${domainField('')}
         ${a.needsDomain ? '<p class="small" style="margin:-4px 0 10px"><b>Deze app werkt enkel via https:</b> kies een domein.</p>' : ''}
-        <div class="card flat" style="background:var(--card2);padding:10px 12px;margin-top:4px"><div class="small">Vrij: <b>${data.freeRam != null ? fmtBytes(data.freeRam) : '?'}</b> geheugen · <b>${data.freeDisk != null ? fmtBytes(data.freeDisk) : '?'}</b> opslag${low ? ' · <b style="color:var(--bad)">mogelijk te weinig geheugen</b>' : ''}</div><div class="tiny faint" style="margin-top:3px">Start automatisch na een stroompanne · wachtwoorden worden willekeurig gemaakt en bewaard in <code>.env</code> in de app-map.</div></div>
+        <div class="card flat" style="background:var(--card-2);padding:10px 12px;margin-top:4px"><div class="small">Vrij: <b>${data.freeRam != null ? fmtBytes(data.freeRam) : '?'}</b> geheugen · <b>${data.freeDisk != null ? fmtBytes(data.freeDisk) : '?'}</b> opslag${low ? ' · <b style="color:var(--bad)">mogelijk te weinig geheugen</b>' : ''}</div><div class="tiny faint" style="margin-top:3px">Start automatisch na een stroompanne · wachtwoorden worden willekeurig gemaakt en bewaard in <code>.env</code> in de app-map.</div></div>
       </form>`,
       foot: '<button class="btn" data-close>Annuleren</button><button class="btn pri" data-ok>Installeren</button>',
     });

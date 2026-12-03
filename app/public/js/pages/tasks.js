@@ -1,5 +1,5 @@
 /* Taken: slimme lijsten (Vandaag, Gepland, …), eigen lijsten, subtaken, herhalen. Synchroniseert met je gsm (Herinneringen / Tasks). */
-import { $, $$, esc, icon, api, toast, fail, sheet, choose, confirmSheet, menu, hm, ymd, sod, addDays, parseYmd, dayLabel, isMobile, debounce, pad, bus, emptyState } from '../core.js';
+import { $, $$, esc, icon, api, toast, fail, sheet, choose, confirmSheet, menu, hm, ymd, sod, addDays, parseYmd, dayLabel, isMobile, debounce, pad, bus, emptyState, skel, removeAnimated } from '../core.js';
 import * as Live from '../live.js';
 import { repeatText, repeatSheet, alarmLabel, addCalendar, calendarSettings, loadCals } from './agenda.js';
 
@@ -27,17 +27,18 @@ export default async function tasks(root, ctx) {
   let data = { lists: [], tasks: [] };
   let view = ctx.params[0] || 'vandaag';
   let showDone = false;
-  root.innerHTML = `
-    <div class="top"><div class="grow"><h1 data-title>Taken</h1><p data-sub>&nbsp;</p></div>
+  ctx.layout('desk', 'tasks');
+  root.innerHTML = `<div class="tasks-page fill">
+    <div class="top"><div class="ib hero">${icon('tasks')}</div><div class="grow"><h1 data-title>Taken</h1><p data-sub>&nbsp;</p></div>
       <div class="actions"><button class="btn" data-newlist>${icon('plus', 'sm')}Lijst</button><button class="btn pri" data-new>${icon('plus', 'sm')}Taak</button><button class="iconbtn keep" data-menu aria-label="Meer">${icon('more')}</button></div></div>
-    <div class="chips scroll" data-chips style="margin-bottom:14px"></div>
-    <div class="cal-wrap">
-      <div class="cal-side col"><div class="card mini cals-list" data-side></div></div>
-      <div class="card" style="padding:10px 16px 16px">
-        <form class="addrow" data-add style="margin:4px 0 6px">${icon('plus', 'sm')}<input placeholder="Nieuwe taak…" enterkeyhint="done" autocomplete="off"></form>
-        <div data-list></div>
+    <div class="chips scroll" data-chips style="margin-bottom:12px;flex:none"></div>
+    <div class="tasks-wrap">
+      <div class="card mini cals-list tasks-side" data-side>${skel(5, { avatar: false })}</div>
+      <div class="card" style="padding:10px 16px 12px">
+        <form class="addrow" data-add style="margin:2px 0 6px;flex:none">${icon('plus', 'sm')}<input placeholder="Nieuwe taak… (bv. morgen 14u tandarts bellen)" enterkeyhint="done" autocomplete="off"></form>
+        <div data-list>${skel(5, { avatar: false })}</div>
       </div>
-    </div>`;
+    </div></div>`;
   ctx.setFab(() => editTask(null, data.lists, load, defaults()));
 
   const counts = () => {
@@ -59,7 +60,7 @@ export default async function tasks(root, ctx) {
       <div class="cl" data-newlist2 style="color:var(--muted)">${icon('plus', 'sm')}<span>Nieuwe lijst</span></div>`;
     $('[data-chips]', root).innerHTML = [...SMART.map(([k, ic, l]) => [k, l, c[k]]), ...data.lists.map((l) => [l.id, l.name, data.tasks.filter((t) => t.list === l.id && !t.done && !t.parent).length])]
       .map(([k, l, n]) => `<button class="chip ${view === k ? 'on' : ''}" data-v="${esc(k)}">${esc(l)}${n ? ` <span class="faint">${n}</span>` : ''}</button>`).join('');
-    $('[data-chips]', root).classList.toggle('hidden', !isMobile() && innerWidth > 1050);
+    $('[data-chips]', root).classList.toggle('hidden', !isMobile() && innerWidth > 1100);
   }
   function title() {
     const s = SMART.find((x) => x[0] === view); if (s) return s[2];
@@ -129,7 +130,8 @@ export default async function tasks(root, ctx) {
       if (r.advanced) toast(`Herhaalt: volgende keer ${dayLabel(parseYmd(r.advanced)).toLowerCase()}`, { icon: 'repeat' });
       else if (!t.done) toast('Afgevinkt', { icon: 'tick', action: 'Ongedaan', onAction: async () => { try { await api('PUT', `/api/tasks/${t.list}/${encodeURIComponent(t.href)}`, { uid: t.uid, done: false }); load(); } catch (x) { fail(x); } } });
     } catch (x) { fail(x); }
-    setTimeout(load, 350);
+    // afgevinkt: zacht laten verdwijnen (behalve in "Klaar" en bij herhalende taken die blijven staan)
+    if (!t.done && view !== 'klaar' && view !== 'vandaag') setTimeout(() => removeAnimated(row, load), 260); else setTimeout(load, 350);
   }
   $('[data-menu]', root).onclick = (e) => {
     const l = data.lists.find((x) => x.id === view);
@@ -218,7 +220,7 @@ export async function editTask(t, lists, onChange, defaults = {}) {
   s.$$('[data-p]').forEach((b) => { b.onclick = () => { st.priority = Number(b.dataset.p); s.$$('[data-p]').forEach((x) => x.classList.toggle('on', x === b)); }; });
   function drawAlarms() {
     const el = s.$('[data-alarms]'); const day = !f.time.value;
-    el.innerHTML = st.alarms.map((a, i) => `<span data-ra="${i}">${esc(alarmLabel(a.min, day).replace(' vooraf', ''))} ${icon('x')}</span>`).join('') + `<span data-addalarm style="background:var(--card2);color:var(--muted)">${icon('plus')}${st.alarms.length ? '' : 'Toevoegen'}</span>`;
+    el.innerHTML = st.alarms.map((a, i) => `<span data-ra="${i}">${esc(alarmLabel(a.min, day).replace(' vooraf', ''))} ${icon('x')}</span>`).join('') + `<span data-addalarm style="background:var(--card-2);color:var(--muted)">${icon('plus')}${st.alarms.length ? '' : 'Toevoegen'}</span>`;
     $$('[data-ra]', el).forEach((c) => { c.onclick = () => { st.alarms.splice(Number(c.dataset.ra), 1); drawAlarms(); }; });
     $('[data-addalarm]', el).onclick = async () => {
       const opts = (day ? T_ALARMS_DAY : T_ALARMS).filter((a) => !st.alarms.some((x) => x.min === a[0])).map((a) => ({ label: a[1], value: a[0] }));

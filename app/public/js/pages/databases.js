@@ -6,7 +6,7 @@ const ENGINE = { postgres: 'PostgreSQL', mysql: 'MySQL / MariaDB', sqlite: 'SQLi
 export default async function databasesPage(root, ctx) {
   let all = null, cur = null, info = null, db = '', write = false, last = null;
   root.innerHTML = `
-    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="grow"><h1>Databases</h1><p>PostgreSQL, MySQL/MariaDB en SQLite – bekijken, query's en backups</p></div>
+    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="ib hero">${icon('disk')}</div><div class="grow"><h1>Databases</h1><p>PostgreSQL, MySQL/MariaDB en SQLite – bekijken, query's en backups</p></div>
       <div class="actions"><a class="btn pri keep" href="#/apps">${icon('plus', 'sm')}<span class="desk-only">Nieuwe database</span></a></div></div>
     <div class="grid db-cards" data-cards><div class="row muted" style="padding:20px"><span class="spinner"></span>Databases zoeken…</div></div>
     <div data-detail></div>`;

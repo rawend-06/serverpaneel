@@ -4,7 +4,7 @@ import { $, esc, icon, api, toast, fail, ago, prompt, sheet, confirmSheet, empty
 export default async function devicesPage(root, ctx) {
   let data = null, q = '';
   root.innerHTML = `
-    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="grow"><h1>Apparaten thuis</h1><p>Wie zit er op je netwerk · computers van op afstand aanzetten</p></div>
+    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="ib hero">${icon('power')}</div><div class="grow"><h1>Apparaten thuis</h1><p>Wie zit er op je netwerk · computers van op afstand aanzetten</p></div>
       <div class="actions"><button class="btn keep" data-scan>${icon('wifi', 'sm')}<span class="desk-only">Netwerk scannen</span></button><button class="btn pri keep" data-addwol>${icon('plus', 'sm')}<span class="desk-only">Wake-on-LAN-apparaat</span></button></div></div>
     <div class="grid wol-grid" data-wol></div>
     <div class="card pad0" style="margin-top:12px">

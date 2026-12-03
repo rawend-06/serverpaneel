@@ -1,0 +1,31 @@
+#!/bin/sh
+# Een bestand omzetten naar doc.pdf + een klein voorbeeld van elke pagina (p-1.png, p-2.png …, max 40).
+# Gebruik: rp-convert <bronbestand> <uitmap>
+# Geeft regels terug als PAGES=3, ORIENT=portrait|landscape of ERROR=…
+SRC="$1"; OUT="$2"
+ext=$(echo "${SRC##*.}" | tr 'A-Z' 'a-z')
+cd "$OUT" || { echo "ERROR=Map niet gevonden"; exit 1; }
+rm -f doc.pdf p-*.png
+export HOME=/tmp/rp-home
+LO="soffice -env:UserInstallation=file:///tmp/rp-home/lo-$(id -u) --headless --norestore --nologo --nodefault"
+case "$ext" in
+  pdf) qpdf --decrypt "$SRC" doc.pdf >/dev/null 2>&1 || cp "$SRC" doc.pdf ;;
+  jpg|jpeg|png|gif|webp|bmp|tif|tiff) python3 /usr/local/bin/rp-img2pdf "$SRC" doc.pdf ;;
+  heic|heif) heif-convert -q 92 "$SRC" /tmp/rp-home/heic-$$.jpg >/dev/null 2>&1 && python3 /usr/local/bin/rp-img2pdf /tmp/rp-home/heic-$$.jpg doc.pdf; rm -f /tmp/rp-home/heic-$$*.jpg ;;
+  html) timeout 180 $LO --infilter="HTML (StarWriter)" --convert-to pdf:writer_pdf_Export --outdir "$OUT" "$SRC" >/dev/null 2>&1 ;;
+  txt|md|csv|doc|docx|odt|rtf|xls|xlsx|ods|ppt|pptx|odp) timeout 180 $LO --convert-to pdf --outdir "$OUT" "$SRC" >/dev/null 2>&1 ;;
+  *) echo "ERROR=Dit soort bestand kan niet afgedrukt worden"; exit 1 ;;
+esac
+# LibreOffice maakt bron.pdf
+[ -f doc.pdf ] || { [ -f "$OUT/bron.pdf" ] && [ "$SRC" != "$OUT/bron.pdf" ] && mv "$OUT/bron.pdf" doc.pdf; }
+[ -s doc.pdf ] || { echo "ERROR=Omzetten naar PDF mislukt (is het bestand beschadigd of beveiligd?)"; exit 1; }
+PAGES=$(pdfinfo doc.pdf 2>/dev/null | awk '/^Pages:/{print $2}')
+SIZE=$(pdfinfo doc.pdf 2>/dev/null | awk '/^Page size:/{print $3, $5}')
+W=${SIZE% *}; H=${SIZE#* }
+ORIENT=portrait
+[ -n "$W" ] && [ -n "$H" ] && awk "BEGIN{exit !($W > $H)}" && ORIENT=landscape
+# voorbeeld van de pagina's (laag uitgevoerd, in grijs omdat de printer zwart-wit is)
+pdftoppm -r 45 -gray -png -l 40 doc.pdf p >/dev/null 2>&1
+for f in p-*.png; do [ -e "$f" ] || continue; n=$(echo "$f" | sed -E 's/^p-0*([0-9]+)\.png$/\1/'); [ "$f" = "p-$n.png" ] || mv "$f" "p-$n.png"; done
+echo "PAGES=${PAGES:-1}"
+echo "ORIENT=$ORIENT"

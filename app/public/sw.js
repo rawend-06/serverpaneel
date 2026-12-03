@@ -20,6 +20,8 @@ self.addEventListener('activate', (e) => {
 });
 self.addEventListener('fetch', (e) => {
   const req = e.request;
+  // delen vanuit een andere app (Delen → Rawendpaneel): bestanden even bewaren en naar de printerpagina gaan
+  if (req.method === 'POST' && new URL(req.url).pathname === '/share-target') { e.respondWith(shareTarget(req)); return; }
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
@@ -40,6 +42,22 @@ self.addEventListener('fetch', (e) => {
       .catch(() => caches.match(req).then((hit) => hit || caches.match(req, { ignoreSearch: true })).then((hit) => hit || new Response(JSON.stringify({ error: 'Je bent offline' }), { status: 503, headers: { 'Content-Type': 'application/json' } }))));
   }
 });
+
+async function shareTarget(req) {
+  try {
+    const fd = await req.formData();
+    const c = await caches.open('share-inbox');
+    for (const k of await c.keys()) await c.delete(k);
+    let n = 0;
+    for (const f of fd.getAll('file')) {
+      if (!f || typeof f === 'string' || !f.size) continue;
+      await c.put(`/share-inbox/${Date.now()}-${n++}`, new Response(f, { headers: { 'Content-Type': f.type || 'application/octet-stream', 'X-Name': encodeURIComponent(f.name || 'gedeeld') } }));
+    }
+    const text = { title: fd.get('title') || '', text: fd.get('text') || '', url: fd.get('url') || '' };
+    if (!n && (text.title || text.text || text.url)) await c.put('/share-inbox/text', new Response(JSON.stringify(text), { headers: { 'Content-Type': 'application/json' } }));
+  } catch (err) { /* niets ontvangen */ }
+  return Response.redirect('/#/printer?gedeeld=1', 303);
+}
 
 // ---------------------------------------------------------------- pushmeldingen
 self.addEventListener('push', (e) => {

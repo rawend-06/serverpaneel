@@ -1,24 +1,27 @@
 /* Morgen klaarleggen: wat heb je morgen, wanneer moet je vertrekken en wat moet je meenemen (afvinken). */
-import { $, $$, esc, icon, api, toast, fail, hm, ymd, sod, addDays, parseYmd, dayLabel, longDate, evColors, ring, setRing, debounce, emptyState, T } from '../core.js';
+import { $, $$, esc, icon, api, toast, fail, hm, ymd, sod, addDays, parseYmd, dayLabel, longDate, evColors, ring, setRing, debounce, emptyState, T, skel } from '../core.js';
+import { printHtml } from '../print.js';
 import * as Live from '../live.js';
 import { openEvent } from './agenda.js';
 
 export default async function morgen(root, ctx) {
   let day = ctx.query.datum && /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.datum) ? parseYmd(ctx.query.datum) : addDays(sod(), 1);
-  root.innerHTML = `
-    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="grow"><h1 data-title>Morgen klaarleggen</h1><p data-sub>&nbsp;</p></div></div>
-    <div class="card" style="padding:10px 8px;margin-bottom:16px"><div class="strip" data-strip style="grid-template-columns:repeat(7,1fr)"></div></div>
-    <div class="grid dash-row2" style="margin-top:0">
-      <div class="col" style="gap:16px">
-        <div class="card"><div class="row" style="align-items:center;gap:16px"><div data-ring>${ring(0, { label: '–', size: 70 })}</div><div class="grow"><b style="font-size:16px" data-bigt>&nbsp;</b><div class="muted small" data-bigs></div></div></div>
+  ctx.layout('desk', 'morgen');
+  root.innerHTML = `<div class="morgen-page fill">
+    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="ib hero">${icon('bag')}</div><div class="grow"><h1 data-title>Morgen klaarleggen</h1><p data-sub>&nbsp;</p></div>
+      <div class="actions"><button class="btn keep" data-print>${icon('printer', 'sm')}<span class="desk-only">Afdrukken</span></button></div></div>
+    <div class="card tight" style="margin-bottom:12px;flex:none"><div class="strip" data-strip style="grid-template-columns:repeat(7,1fr)"></div></div>
+    <div class="morgen-grid fill">
+      <div class="col">
+        <div class="card" style="flex:none"><div class="row" style="align-items:center;gap:16px"><div data-ring>${ring(0, { label: '–', size: 64 })}</div><div class="grow"><b style="font-size:16px" data-bigt>&nbsp;</b><div class="muted small" data-bigs></div></div></div>
           <div data-leave></div></div>
-        <div data-events class="col" style="gap:12px"></div>
+        <div data-events class="scrollcol fill">${skel(3)}</div>
       </div>
-      <div class="col" style="gap:16px">
-        <div class="card"><h3>${icon('bag')}Alles samen<span class="more" data-allcount></span></h3><div class="bringlist" data-all style="margin-top:6px"></div></div>
-        <div class="card"><h3>${icon('tasks')}Taken<a class="more" href="#/taken/gepland">Taken ${icon('right', 'xs')}</a></h3><div data-tasks style="margin-top:6px"></div></div>
+      <div class="col">
+        <div class="card flex" style="flex:1.3 1 0;min-height:0"><div class="card-head"><h3>${icon('bag')}Alles samen</h3><span class="small faint" data-allcount></span></div><div class="bringlist body" data-all>${skel(3, { avatar: false })}</div></div>
+        <div class="card flex" style="flex:1 1 0;min-height:0"><div class="card-head"><h3>${icon('tasks')}Taken</h3><a class="btn sm ghost" href="#/taken/gepland">Taken ${icon('right', 'xs')}</a></div><div class="body" data-tasks>${skel(2, { avatar: false })}</div></div>
       </div>
-    </div>`;
+    </div></div>`;
   ctx.setFab(null, { hide: true });
 
   let data = { items: [], date: '' };
@@ -51,7 +54,7 @@ export default async function morgen(root, ctx) {
     $('[data-leave]', root).innerHTML = first ? `<div class="alert" style="margin-top:14px"><div class="ib sm s">${icon('clock')}</div><div class="grow"><b>${first.travel ? `Vertrekken om ${hm(first.start - first.travel * 60e3)}` : `Om ${hm(first.start)}: ${esc(first.title)}`}</b><small>${first.travel ? `${first.travel} min onderweg naar ${esc(first.location || first.title)}` : first.location ? esc(first.location) : 'Tip: zet bij de afspraak hoelang je onderweg bent, dan zie je hier wanneer je moet vertrekken.'}</small></div></div>` : '';
     $('[data-allcount]', root).textContent = allItems.length ? `${done} van ${allItems.length}` : '';
     $('[data-all]', root).innerHTML = allItems.length ? allItems.map((x) => { const on = x.owners.every((w) => w.checked); return `<div class="bi ${on ? 'done' : ''}" data-all-item="${esc(x.name)}"><button class="cb ${on ? 'on' : ''}">${icon('tick')}</button><span>${esc(x.name)}</span><small>${esc(x.owners.map((w) => w.o.title).filter((v, i, a) => a.indexOf(v) === i).join(', '))}</small></div>`; }).join('')
-      : `<p class="muted small" style="padding:8px 0">Voeg bij een afspraak toe wat je moet meenemen, of zet het bij een agenda.</p>`;
+      : emptyState('bag', 'Niets mee te nemen', 'Voeg bij een afspraak toe wat je moet meenemen, of zet het bij een agenda.', '', true);
     // per afspraak
     $('[data-events]', root).innerHTML = items.length ? items.map((o, i) => `<div class="card" style="${evColors(o.color)};border-left:4px solid ${esc(o.color)}">
         <div class="row" data-open="${i}" style="cursor:pointer"><div class="grow"><b style="font-size:15px">${esc(o.title)}</b><div class="muted small">${o.allDay ? 'Hele dag' : `${hm(o.start)} – ${hm(o.end)}`}${o.location ? ` · ${esc(o.location)}` : ''} · ${esc(o.calName)}</div></div>${icon('right', 'sm')}</div>
@@ -89,9 +92,21 @@ export default async function morgen(root, ctx) {
     const end = addDays(day, 1);
     const list = r.tasks.filter((t) => !t.done && !t.parent && t.dueMs && t.dueMs < end).sort((a, b) => a.dueMs - b.dueMs);
     el.innerHTML = list.length ? list.map((t) => `<div class="task" data-tuid="${esc(t.uid)}"><button class="cb round" data-tdone>${icon('tick')}</button><div class="tt"><b>${esc(t.title)}</b><small>${t.dueMs < day ? `<span class="late">${esc(dayLabel(t.dueMs))}</span>` : t.dueAllDay ? '' : hm(t.dueMs)}</small></div></div>`).join('')
-      : '<p class="muted small" style="padding:8px 0">Geen taken voor deze dag.</p>';
+      : emptyState('check', 'Geen taken voor deze dag', '', '', true);
     $$('[data-tdone]', el).forEach((b) => { b.onclick = async () => { const t = list.find((x) => x.uid === b.closest('[data-tuid]').dataset.tuid); b.classList.add('on'); b.closest('.task').classList.add('done'); try { await api('PUT', `/api/tasks/${t.list}/${encodeURIComponent(t.href)}`, { uid: t.uid, done: true }); } catch (x) { fail(x); } setTimeout(loadTasks, 500); }; });
   }
+
+  // afdrukken: een A4 met je dag, wat je moet meenemen (afvinkvakjes) en je taken
+  $('[data-print]', root).onclick = async () => {
+    const items = data.items; const bring = [...new Map(items.flatMap((o) => o.bring.map((b) => [b.toLowerCase(), b]))).values()];
+    let tasksHtml = '';
+    try { const r = await api('GET', '/api/tasks'); const end = addDays(day, 1); const list = r.tasks.filter((t) => !t.done && !t.parent && t.dueMs && t.dueMs < end); if (list.length) tasksHtml = `<h2>Taken</h2><ul>${list.map((t) => `<li class="chk">☐ ${esc(t.title)}${t.dueAllDay ? '' : ` <span class="meta">${hm(t.dueMs)}</span>`}</li>`).join('')}</ul>`; } catch { /* */ }
+    const title = `${day === addDays(sod(), 1) ? 'Morgen' : dayLabel(day, true)} · ${longDate(day)}`;
+    const html = `<h1>${esc(title)}</h1><p class="meta">Klaargelegd met Rawendpaneel</p>
+      <h2>Afspraken</h2>${items.length ? `<table>${items.map((o) => `<tr><td style="width:28mm"><b>${o.allDay ? 'Hele dag' : `${hm(o.start)} – ${hm(o.end)}`}</b></td><td><b>${esc(o.title)}</b>${o.location ? `<br>${esc(o.location)}` : ''}${o.travel && !o.allDay ? `<br>Vertrekken om ${hm(o.start - o.travel * 60e3)} (${o.travel} min onderweg)` : ''}</td></tr>`).join('')}</table>` : '<p>Niets gepland.</p>'}
+      ${bring.length ? `<h2>Meenemen</h2><ul>${bring.map((b) => `<li class="chk">☐ ${esc(b)}</li>`).join('')}</ul>` : ''}${tasksHtml}`;
+    printHtml(title, html);
+  };
 
   drawStrip(); await load();
   const un = Live.on('agenda', debounce(load, 500));

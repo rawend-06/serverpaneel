@@ -15,12 +15,13 @@ export async function loadOverview() { OV = await api('GET', '/api/overview'); r
 
 export default async function sites(root, ctx) {
   if (ctx.params[0]) { const m = await import('./site.js'); return m.default(root, ctx); }
-  root.innerHTML = `
-    <div class="top"><div class="grow"><h1>Websites</h1><p data-sub>&nbsp;</p></div>
+  ctx.layout('desk', 'sites');
+  root.innerHTML = `<div class="sites-page fill">
+    <div class="top"><div class="ib hero">${icon('globe')}</div><div class="grow"><h1>Websites</h1><p data-sub>&nbsp;</p></div>
       <div class="actions"><button class="btn" data-import>${icon('search', 'sm')}Bestaand project</button><button class="btn pri" data-new>${icon('plus', 'sm')}Nieuwe site</button></div></div>
-    <div class="chips" data-info style="margin-bottom:16px"></div>
-    <div class="grid sites-grid" data-grid></div>
-    <div data-empty></div>`;
+    <div class="chips" data-info style="margin-bottom:12px;flex:none"></div>
+    <div class="sites-scroll fill"><div class="grid sites-grid" data-grid>${Array.from({ length: 3 }, () => '<article class="card site-card"><div class="prev"><span class="skel" style="position:absolute;inset:0;border-radius:0"></span></div><div class="sb"><span class="skel l1" style="display:block"></span><span class="skel l2" style="display:block;margin-top:6px"></span></div></article>').join('')}</div>
+    <div data-empty></div></div></div>`;
   ctx.setFab(() => newSite(), { iconName: 'upload' });
   const grid = $('[data-grid]', root);
 
@@ -43,6 +44,7 @@ export default async function sites(root, ctx) {
     ].join('');
     $('[data-empty]', root).innerHTML = o.sites.length ? '' : `<div class="card">${emptyState('globe', 'Nog geen websites', 'Sleep de map van je project hierheen (of een .zip). Het paneel ziet zelf wat het is en bouwt het als dat nodig is.', `<div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri" data-new>${icon('upload', 'sm')}Website online zetten</button><button class="btn" data-import>Bestaand project</button></div>`)}</div>`;
     // kaarten bijwerken zonder voorbeelden te herladen
+    if (!grid.dataset.real) { grid.innerHTML = ''; grid.dataset.real = '1'; }
     const existing = new Map($$('.site-card', grid).map((el) => [el.dataset.name, el]));
     o.sites.forEach((x, i) => {
       let card = existing.get(x.name); existing.delete(x.name);
@@ -419,7 +421,7 @@ export async function runJob(el, id, o = {}) {
       const res = $('[data-result]', el);
       if (j.status === 'ok' && j.selfRestart) {
         stepsEl.classList.add('hidden');
-        res.innerHTML = `<div class="result"><div class="bigic" style="background:var(--pS);color:var(--p2)"><span class="spinner lg"></span></div><h3>Het paneel wordt vernieuwd…</h3><p class="muted">Het bouwt zichzelf opnieuw en herstart. Meestal 1 à 3 minuten – de eerste keer met de AI-dienst en agenda kan het 5 à 10 minuten duren. Deze pagina laadt daarna vanzelf de nieuwe versie.</p><p class="faint small" data-wait></p></div>`;
+        res.innerHTML = `<div class="result"><div class="bigic" style="background:var(--pS);color:var(--p)"><span class="spinner lg"></span></div><h3>Het paneel wordt vernieuwd…</h3><p class="muted">Het bouwt zichzelf opnieuw en herstart. Meestal 1 à 3 minuten – de eerste keer met de AI-dienst en agenda kan het 5 à 10 minuten duren. Deze pagina laadt daarna vanzelf de nieuwe versie.</p><p class="faint small" data-wait></p></div>`;
         for (;;) {
           await sleep(3000); const secs = Math.round((Date.now() - t0) / 1000);
           const w = $('[data-wait]', res); if (w) w.textContent = `${secs} seconden bezig…`;

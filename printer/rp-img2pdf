@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Foto naar een A4-PDF: rechtop gezet (EXIF), staand of liggend naargelang de foto, met 1 cm rand."""
+import sys
+from PIL import Image, ImageOps
+
+src, dst = sys.argv[1], sys.argv[2]
+im = Image.open(src)
+im = ImageOps.exif_transpose(im)
+if im.mode in ('RGBA', 'LA', 'P'):
+    im = im.convert('RGBA')
+    bg = Image.new('RGB', im.size, 'white')
+    bg.paste(im, mask=im.split()[3])
+    im = bg
+else:
+    im = im.convert('RGB')
+landscape = im.width > im.height
+W, H = (3508, 2480) if landscape else (2480, 3508)  # A4 op 300 dpi
+margin = 118  # 1 cm
+scale = min((W - 2 * margin) / im.width, (H - 2 * margin) / im.height, 4.0)
+size = (max(1, int(im.width * scale)), max(1, int(im.height * scale)))
+im = im.resize(size, Image.LANCZOS)
+page = Image.new('RGB', (W, H), 'white')
+page.paste(im, ((W - size[0]) // 2, (H - size[1]) // 2))
+page.save(dst, 'PDF', resolution=300.0)

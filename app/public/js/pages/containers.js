@@ -1,5 +1,5 @@
 /* Containers: alles wat in Docker draait, met live processor en geheugen. */
-import { $, $$, esc, icon, api, fail, debounce, emptyState } from '../core.js';
+import { $, $$, esc, icon, api, fail, debounce, emptyState, skel } from '../core.js';
 import * as Live from '../live.js';
 import { loadOverview } from './sites.js';
 
@@ -7,11 +7,12 @@ const base = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
 
 export default async function containers(root, ctx) {
   let list = [], ov = null, q = '';
+  ctx.layout('desk', 'containers');
   root.innerHTML = `
-    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="grow"><h1>Containers</h1><p data-sub>&nbsp;</p></div>
-      <div class="actions"><button class="btn keep" data-r>${icon('refresh', 'sm')}<span class="desk-only">Vernieuwen</span></button></div></div>
-    <label class="sbox" style="margin-bottom:14px;max-width:360px">${icon('search', 'sm')}<input data-q placeholder="Zoek een container"></label>
-    <div class="card pad0"><table class="tbl" data-t></table></div>`;
+    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="ib hero">${icon('box')}</div><div class="grow"><h1>Containers</h1><p data-sub>&nbsp;</p></div>
+      <div class="actions"><label class="sbox desk-only" style="width:260px">${icon('search', 'sm')}<input data-q placeholder="Zoek een container"></label><button class="btn keep" data-r>${icon('refresh', 'sm')}<span class="desk-only">Vernieuwen</span></button></div></div>
+    <label class="sbox m-only" style="margin-bottom:12px">${icon('search', 'sm')}<input data-qm placeholder="Zoek een container"></label>
+    <div class="card table-card fill"><div class="tscroll"><table class="tbl" data-t><tbody><tr><td>${skel(5)}</td></tr></tbody></table></div></div>`;
   ctx.setFab(null, { hide: true });
   const siteOf = (c) => ov && ov.sites.find((s) => (s.type === 'container' && s.container === c.name) || (s.type === 'docker' && (c.name === s.name || c.name.startsWith(`${base(s.path)}-`) || c.name === base(s.path))) || (s.self && c.name === 'serverpaneel'));
   async function load() {
@@ -40,7 +41,7 @@ export default async function containers(root, ctx) {
     }
   }
   $('[data-r]', root).onclick = load;
-  $('[data-q]', root).addEventListener('input', debounce((e) => { q = e.target.value.toLowerCase(); draw(); live(Live.last.containers); }, 120));
+  for (const sel of ['[data-q]', '[data-qm]']) $(sel, root).addEventListener('input', debounce((e) => { q = e.target.value.toLowerCase(); draw(); live(Live.last.containers); }, 120));
   await load();
   const unsubs = [Live.on('containers', live), Live.on('sites', debounce(load, 1000))];
   return () => unsubs.forEach((u) => u());

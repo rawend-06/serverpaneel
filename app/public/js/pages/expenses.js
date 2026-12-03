@@ -13,7 +13,7 @@ export default async function expenses(root, ctx) {
   let month = /^\d{4}-\d{2}$/.test(ctx.query.maand || '') ? ctx.query.maand : curMonth();
   let data = null; let catFilter = '';
   root.innerHTML = `
-    <div class="top"><div class="grow"><h1>Uitgaven</h1><p data-sub>&nbsp;</p></div>
+    <div class="top"><div class="ib hero">${icon('euro')}</div><div class="grow"><h1>Uitgaven</h1><p data-sub>&nbsp;</p></div>
       <div class="actions"><div class="seg desk-only" style="align-items:center"><button data-mon="-1" aria-label="Vorige maand">${icon('left', 'sm')}</button><button data-mon="0" data-mname style="min-width:130px"></button><button data-mon="1" aria-label="Volgende maand">${icon('right', 'sm')}</button></div>
       <button class="btn pri" data-add>${icon('plus', 'sm')}Uitgave</button><button class="iconbtn keep" data-menu aria-label="Meer">${icon('more')}</button></div></div>
     <div class="seg block m-only" data-mseg style="margin-bottom:14px"><button data-mon="-1">${icon('left', 'sm')}</button><button data-mon="0" data-mname2 style="flex:3"></button><button data-mon="1">${icon('right', 'sm')}</button></div>

@@ -26,3 +26,17 @@ services:
       - ${CADDY_SITES_DIR:-./caddy}:${CADDY_SITES_DIR:-/caddy}
       # je server (alleen lezen) voor de metingen: schijven, netwerk, temperatuur
       - /:/hostfs:ro,rslave
+
+  # Printerdienst (CUPS + LibreOffice voor Word/Excel/PowerPoint → PDF). Optioneel: wordt enkel gestart als
+  # COMPOSE_PROFILES=printer in .env staat. Dat zet het paneel zelf als je bij Instellingen → Printer op
+  # "Printerdienst installeren" klikt. Poort 631 blijft binnen Docker (niet naar buiten).
+  printer:
+    build: ./printer
+    image: serverpaneel-printer:latest
+    container_name: serverpaneel-printer
+    restart: unless-stopped
+    profiles: ["printer"]
+    environment:
+      - TZ=Europe/Brussels
+    volumes:
+      - ./data/printer:/spool

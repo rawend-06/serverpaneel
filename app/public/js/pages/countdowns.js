@@ -6,10 +6,11 @@ const daysTo = (c) => Math.round((parseYmd(c.date) - sod()) / 864e5);
 
 export default async function countdowns(root, ctx) {
   let list = [];
+  ctx.layout('desk', 'cd');
   root.innerHTML = `
-    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="grow"><h1>Aftellen</h1><p>Hoeveel dagen nog tot…</p></div>
+    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="ib hero">${icon('flag')}</div><div class="grow"><h1>Aftellen</h1><p>Hoeveel dagen nog tot…</p></div>
       <div class="actions"><button class="btn pri" data-add>${icon('plus', 'sm')}Nieuw</button></div></div>
-    <div data-list></div>`;
+    <div data-list class="sites-scroll fill"><div class="cd-grid">${Array.from({ length: 6 }, () => '<div class="card"><div class="row"><span class="skel" style="width:58px;height:58px;border-radius:16px"></span><span class="grow"><span class="skel l1" style="display:block;margin-bottom:8px"></span><span class="skel l2" style="display:block"></span></span></div></div>').join('')}</div></div>`;
   ctx.setFab(() => edit(null));
 
   async function load() { try { list = await api('GET', '/api/countdowns'); } catch (e) { fail(e); return; } draw(); }
@@ -17,14 +18,15 @@ export default async function countdowns(root, ctx) {
     const up = list.filter((c) => daysTo(c) >= 0); const past = list.filter((c) => daysTo(c) < 0).reverse();
     const card = (c) => {
       const d = daysTo(c); const wk = Math.floor(d / 7);
-      return `<div class="card cd-card ${d < 0 ? 'past' : ''}" data-id="${esc(c.id)}" style="cursor:pointer">
-        <div class="row" style="align-items:flex-start"><div class="cd" style="box-shadow:none;border:0;padding:0;background:transparent"><div class="n" style="min-width:64px;height:64px;font-size:26px;border-radius:18px;${d < 0 ? 'background:var(--card2);color:var(--muted)' : ''}">${d === 0 ? '!' : Math.abs(d)}${d ? `<small>${Math.abs(d) === 1 ? 'dag' : 'dagen'}</small>` : ''}</div></div>
-          <div class="grow" style="padding-top:4px"><b style="font-size:16px;display:block">${esc(c.title)}</b><span class="muted small">${esc(longDate(parseYmd(c.date)).replace(/^./, (x) => x.toUpperCase()))}${c.time ? ` · ${esc(c.time)}` : ''}</span>
-            <div class="small faint" style="margin-top:4px">${d === 0 ? 'Vandaag!' : d < 0 ? `${-d} dagen geleden` : d === 1 ? 'Morgen al!' : wk >= 2 ? `± ${wk} weken${d % 7 ? ` en ${d % 7} ${d % 7 === 1 ? 'dag' : 'dagen'}` : ''}` : dayLabel(parseYmd(c.date))}</div></div>
-          ${d >= 0 ? `<button class="btn ghost icon sm" data-pin title="${c.pinned !== false ? 'Staat op je dashboard' : 'Niet op dashboard'}" style="${c.pinned !== false ? 'color:var(--p2)' : 'color:var(--faint)'}">${icon('pinned', 'sm')}</button>` : ''}</div></div>`;
+      const dd = new Date(parseYmd(c.date));
+      return `<div class="card cd-card ${d < 0 ? 'past' : ''}" data-id="${esc(c.id)}">
+        <div class="row" style="align-items:center;gap:14px"><div class="cdn">${d === 0 ? '!' : Math.abs(d)}${d ? `<small>${Math.abs(d) === 1 ? 'dag' : 'dagen'}</small>` : '<small>vandaag</small>'}</div>
+          <div class="grow" style="min-width:0"><b class="ellipsis">${esc(c.title)}</b><span class="muted small">${esc(longDate(parseYmd(c.date)).replace(/^./, (x) => x.toUpperCase()))} · ${String(dd.getDate()).padStart(2, '0')}/${String(dd.getMonth() + 1).padStart(2, '0')}/${dd.getFullYear()}${c.time ? ` · ${esc(c.time)}` : ''}</span>
+            <div class="small faint" style="margin-top:2px">${d === 0 ? 'Vandaag!' : d < 0 ? `${-d} dagen geleden` : d === 1 ? 'Morgen al!' : wk >= 2 ? `± ${wk} weken${d % 7 ? ` en ${d % 7} ${d % 7 === 1 ? 'dag' : 'dagen'}` : ''}` : dayLabel(parseYmd(c.date))}</div></div>
+          ${d >= 0 ? `<button class="btn ghost icon sm" data-pin title="${c.pinned !== false ? 'Staat op je dashboard' : 'Niet op dashboard'}" aria-label="Op dashboard" style="${c.pinned !== false ? 'color:var(--p)' : 'color:var(--faint)'}">${icon('pinned', 'sm')}</button>` : ''}</div></div>`;
     };
-    $('[data-list]', root).innerHTML = (up.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">${up.map(card).join('')}</div>` : `<div class="card">${emptyState('flag', 'Niets om af te tellen', 'Voeg een datum toe om naar af te tellen.', '<button class="btn pri sm" data-add>Toevoegen</button>')}</div>`)
-      + (past.length ? `<div class="sec-title">Voorbij</div><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr));opacity:.7">${past.slice(0, 12).map(card).join('')}</div>` : '');
+    $('[data-list]', root).innerHTML = (up.length ? `<div class="cd-grid">${up.map(card).join('')}</div>` : `<div class="card">${emptyState('flag', 'Niets om af te tellen', 'Voeg een examen, vakantie of verjaardag toe en zie hoeveel dagen het nog is.', '<button class="btn pri sm" data-add>Toevoegen</button>')}</div>`)
+      + (past.length ? `<div class="sec-title">Voorbij</div><div class="cd-grid" style="opacity:.7">${past.slice(0, 12).map(card).join('')}</div>` : '');
   }
   root.addEventListener('click', async (e) => {
     if (e.target.closest('[data-add]')) { edit(null); return; }

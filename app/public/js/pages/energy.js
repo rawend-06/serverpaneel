@@ -1,5 +1,5 @@
 /* Stroom en energie: wat je server verbruikt en wat dat kost. Gemeten met een slimme stekker, of geschat. */
-import { $, esc, icon, api, toast, fail, euro } from '../core.js';
+import { $, esc, icon, api, toast, fail, euro, dmy } from '../core.js';
 import { line } from '../charts.js';
 
 const RANGES = [['dag', 'Vandaag'], ['week', 'Week'], ['maand', 'Maand'], ['jaar', 'Jaar']];
@@ -8,7 +8,7 @@ const nl = (n, d = 1) => (n == null ? '–' : Number(n).toLocaleString('nl-BE', 
 export default async function energyPage(root, ctx) {
   let range = 'dag', data = null;
   root.innerHTML = `
-    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="grow"><h1>Stroom en energie</h1><p data-how>&nbsp;</p></div>
+    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="ib hero">${icon('bolt')}</div><div class="grow"><h1>Stroom en energie</h1><p data-how>&nbsp;</p></div>
       <div class="actions"><div class="seg" role="group" aria-label="Periode">${RANGES.map(([k, l]) => `<button data-range="${k}" class="${k === range ? 'on' : ''}" aria-pressed="${k === range}">${l}</button>`).join('')}</div></div></div>
     <div data-body><div class="row muted" style="padding:20px"><span class="spinner"></span>Laden…</div></div>`;
   ctx.setFab(null, { hide: true });
@@ -20,7 +20,7 @@ export default async function energyPage(root, ctx) {
   function draw() {
     const c = data.cfg; const kwh = data.kwh[range];
     const label = { dag: 'Vandaag', week: 'Deze week', maand: 'Deze maand', jaar: 'Dit jaar' }[range];
-    $('[data-how]', root).textContent = `Bron: ${data.how} · gemeten sinds ${new Date(data.since).toLocaleDateString('nl-BE')}`;
+    $('[data-how]', root).textContent = `Bron: ${data.how} · gemeten sinds ${dmy(data.since)}`;
     $('[data-body]', root).innerHTML = `
       <div class="kv">
         <div class="card dark"><div class="l">Nu</div><div class="v">${data.now == null ? '…' : `${Math.round(data.now)} W`}</div><div class="s">piek vandaag ${Math.round(data.peakToday || 0)} W · gemiddeld ${Math.round(data.avgW)} W</div></div>
@@ -57,7 +57,7 @@ export default async function energyPage(root, ctx) {
       else ch.innerHTML = '<p class="muted small">De eerste metingen komen binnen een minuut binnen.</p>';
     } else {
       const max = Math.max(1, ...data.chart.map((x) => x[1] || 0));
-      ch.innerHTML = `<div class="bars ${data.chart.length > 40 ? 'dense' : ''}">${data.chart.map(([t, w]) => `<div class="bar" title="${new Date(t).toLocaleDateString('nl-BE')}: ${w == null ? 'geen meting' : `${nl(w)} W gemiddeld`}"><span style="height:${w == null ? 0 : Math.max(3, Math.round((w / max) * 100))}%"></span></div>`).join('')}</div><div class="row tiny faint" style="justify-content:space-between;margin-top:4px"><span>${new Date(data.chart[0][0]).toLocaleDateString('nl-BE')}</span><span>vandaag</span></div>`;
+      ch.innerHTML = `<div class="bars ${data.chart.length > 40 ? 'dense' : ''}">${data.chart.map(([t, w]) => `<div class="bar" title="${dmy(t)}: ${w == null ? 'geen meting' : `${nl(w)} W gemiddeld`}"><span style="height:${w == null ? 0 : Math.max(3, Math.round((w / max) * 100))}%"></span></div>`).join('')}</div><div class="row tiny faint" style="justify-content:space-between;margin-top:4px"><span>${new Date(data.chart[0][0]).toLocaleDateString('nl-BE')}</span><span>vandaag</span></div>`;
     }
     const f = $('[data-cfg]', root);
     f.source.onchange = () => $('[data-plug]', root).classList.toggle('hidden', !['shelly', 'tasmota'].includes(f.source.value));

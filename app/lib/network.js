@@ -160,8 +160,173 @@ module.exports = function network(ctx) {
     return { links: links(), dnsMs: await dnsMs(), speed: st.last, speedError: st.error, speedBusy: st.busy, plan: st.plan, nextAuto: st.nextAuto, history: st.history.slice(-20) };
   }
 
+  // ------------------------------------------------------------ verbinding: kaart, gateway (modem), DNS
+  const hex2ip = (h) => [h.slice(6, 8), h.slice(4, 6), h.slice(2, 4), h.slice(0, 2)].map((x) => parseInt(x, 16)).join('.');
+  function route() {
+    if (DEMO) return { iface: 'enp1s0', gateway: '192.168.50.1' };
+    const txt = read(path.join(HR || '/', 'proc/1/net/route')) || read('/proc/net/route');
+    for (const l of txt.split('\n').slice(1)) { const p = l.trim().split(/\s+/); if (p[1] === '00000000' && p[2] && p[2] !== '00000000') return { iface: p[0], gateway: hex2ip(p[2]) }; }
+    return { iface: '', gateway: '' };
+  }
+  function dnsServers() {
+    if (DEMO) return ['192.168.50.1', '1.1.1.1'];
+    for (const f of ['run/systemd/resolve/resolv.conf', 'etc/resolv.conf']) {
+      const t = read(path.join(HR || '/', f)); const l = [...t.matchAll(/^nameserver\s+(\S+)/gm)].map((m) => m[1]).filter((x) => !/^127\./.test(x));
+      if (l.length) return l;
+    }
+    return [];
+  }
+  function connection() {
+    const r = route(); const all = links();
+    const l = all.find((x) => x.name === r.iface) || all[0] || null;
+    let driver = '';
+    if (l && !DEMO) { try { driver = path.basename(fs.readlinkSync(path.join(HR || '/', 'sys/class/net', l.name, 'device/driver'))); } catch { /* */ } }
+    if (DEMO && l) { l.name = 'enp1s0'; driver = 'r8169'; }
+    return { iface: l ? { ...l, driver } : null, gateway: r.gateway, dns: dnsServers(), lanIp: CFG.hostLanIp || '' };
+  }
+
+  // ------------------------------------------------------------ ping (modem en internet) met pakketverlies
+  const { spawn } = require('child_process');
+  const net = require('net');
+  function icmpPing(host, count = 5) {
+    return new Promise((resolve) => {
+      let out = ''; let p;
+      try { p = spawn('ping', ['-c', String(count), '-i', '0.2', '-W', '1', '-q', host]); } catch { return resolve(null); }
+      p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { out += d; });
+      p.on('error', () => resolve(null));
+      p.on('close', () => {
+        const m = out.match(/(\d+) packets transmitted, (\d+) (?:packets )?received/); if (!m) return resolve(null);
+        const rtt = out.match(/= [\d.]+\/([\d.]+)\/([\d.]+)/);
+        resolve({ sent: Number(m[1]), got: Number(m[2]), loss: Math.round((1 - Number(m[2]) / Number(m[1])) * 100), avg: rtt ? Math.round(Number(rtt[1]) * 10) / 10 : null, max: rtt ? Math.round(Number(rtt[2]) * 10) / 10 : null, how: 'ping' });
+      });
+    });
+  }
+  // lukt ping niet in de container: dan meten hoe snel een verbinding opgezet wordt (TCP)
+  async function tcpPing(host, ports, count = 5) {
+    const times = []; let fails = 0;
+    for (let i = 0; i < count; i++) {
+      let ok = false;
+      for (const port of ports) {
+        const t = await new Promise((resolve) => { const t0 = performance.now(); const s = net.connect({ host, port, timeout: 1500 }); s.on('connect', () => { s.destroy(); resolve(performance.now() - t0); }); s.on('error', (e) => { s.destroy(); resolve(e.code === 'ECONNREFUSED' ? performance.now() - t0 : null); }); s.on('timeout', () => { s.destroy(); resolve(null); }); });
+        if (t != null) { times.push(t); ok = true; break; }
+      }
+      if (!ok) fails++;
+    }
+    return { sent: count, got: count - fails, loss: Math.round((fails / count) * 100), avg: times.length ? Math.round((times.reduce((a, b) => a + b, 0) / times.length) * 10) / 10 : null, max: times.length ? Math.round(Math.max(...times) * 10) / 10 : null, how: 'tcp' };
+  }
+  let pingCache = { t: 0, v: null, busy: null };
+  async function pings() {
+    if (DEMO) { const j = () => Math.random(); return { gateway: { host: '192.168.50.1', avg: 0.6 + j() * 0.4, max: 1.8, loss: 0, how: 'ping' }, internet: { host: '1.1.1.1', avg: 11 + j() * 4, max: 19, loss: 0, how: 'ping' }, at: Date.now() }; }
+    if (pingCache.v && Date.now() - pingCache.t < 30000) return pingCache.v;
+    if (pingCache.busy) return pingCache.busy;
+    pingCache.busy = (async () => {
+      const gw = route().gateway;
+      const one = async (host, ports) => { if (!host) return null; const r = (await icmpPing(host)) || (await tcpPing(host, ports)); return { host, ...r }; };
+      const [g, i] = await Promise.all([one(gw, [80, 443, 53]), one('1.1.1.1', [443, 53])]);
+      pingCache = { t: Date.now(), v: { gateway: g, internet: i, at: Date.now() }, busy: null };
+      return pingCache.v;
+    })();
+    return pingCache.busy;
+  }
+
+  // ------------------------------------------------------------ verkeer: vandaag en deze maand
+  const usage = () => store.read('net-usage', { days: {} });
+  let lastCnt = null, dirty = 0;
+  const dayKey = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  function countTraffic() {
+    if (DEMO) return;
+    const iface = route().iface;
+    const txt = (HR && read(path.join(HR, 'proc/1/net/dev'))) || read('/proc/net/dev');
+    let rx = 0, tx = 0, found = false;
+    for (const l of txt.split('\n').slice(2)) { const m = l.match(/^\s*([^:]+):\s*(.*)/); if (!m) continue; const n = m[1].trim(); if (iface ? n !== iface : /^(lo|veth|docker|br-|virbr|tailscale)/.test(n)) continue; const v = m[2].trim().split(/\s+/).map(Number); rx += v[0]; tx += v[8]; found = true; }
+    if (!found) return;
+    if (lastCnt && rx >= lastCnt.rx && tx >= lastCnt.tx) {
+      const u = usage(); const k = dayKey(); const e = u.days[k] || (u.days[k] = [0, 0]);
+      e[0] += rx - lastCnt.rx; e[1] += tx - lastCnt.tx;
+      const keys = Object.keys(u.days).sort(); if (keys.length > 400) for (const old of keys.slice(0, keys.length - 400)) delete u.days[old];
+      if (++dirty >= 4) { store.write('net-usage', u); dirty = 0; }
+    }
+    lastCnt = { rx, tx };
+  }
+  setInterval(countTraffic, 30000).unref(); setTimeout(countTraffic, 3000).unref();
+  function traffic() {
+    if (DEMO) { const h = new Date().getHours() + new Date().getMinutes() / 60; return { today: { rx: 2.1e9 * (h / 24) + 3.4e8, tx: 0.42e9 * (h / 24) + 6e7 }, month: { rx: 61.8e9, tx: 11.3e9 }, since: Date.now() - 40 * 864e5 }; }
+    const u = usage(); const k = dayKey(); const mk2 = k.slice(0, 7);
+    const t = u.days[k] || [0, 0]; let mr = 0, mt = 0;
+    for (const [d, v] of Object.entries(u.days)) if (d.startsWith(mk2)) { mr += v[0]; mt += v[1]; }
+    const first = Object.keys(u.days).sort()[0];
+    return { today: { rx: t[0], tx: t[1] }, month: { rx: mr, tx: mt }, since: first ? new Date(`${first}T00:00:00`).getTime() : Date.now() };
+  }
+
+  // ------------------------------------------------------------ domeinen: wijst DuckDNS naar je publiek IP, is https geldig?
+  const tls = require('tls');
+  function tlsInfo(domain) {
+    return new Promise((resolve) => {
+      const host = CFG.caddyContainer ? CFG.upstreamHost : domain;
+      const s = tls.connect({ host, port: 443, servername: domain, rejectUnauthorized: false, timeout: 5000 }, () => {
+        const c = s.getPeerCertificate(); s.end();
+        if (!c || !c.valid_to) return resolve({ ok: false, why: 'geen certificaat' });
+        const match = !!(c.subjectaltname && c.subjectaltname.split(/,\s*/).some((x) => x === `DNS:${domain}` || (x.startsWith('DNS:*.') && domain.endsWith(x.slice(5)))));
+        const days = Math.round((new Date(c.valid_to) - Date.now()) / 864e5);
+        resolve({ ok: match && days >= 0, days, issuer: (c.issuer && (c.issuer.O || c.issuer.CN)) || '', why: !match ? 'certificaat hoort bij een ander domein' : days < 0 ? 'verlopen' : '' });
+      });
+      s.on('error', (e) => resolve({ ok: false, why: e.code === 'ECONNREFUSED' ? 'https antwoordt niet (Caddy?)' : e.message }));
+      s.on('timeout', () => { s.destroy(); resolve({ ok: false, why: 'time-out' }); });
+    });
+  }
+  const portOpen = (host, port) => new Promise((resolve) => { const s = net.connect({ host, port, timeout: 3000 }); s.on('connect', () => { s.destroy(); resolve(true); }); s.on('error', () => resolve(false)); s.on('timeout', () => { s.destroy(); resolve(false); }); });
+  let domCache = { t: 0, v: null, busy: null };
+  async function domainChecks(force) {
+    if (!force && domCache.v && Date.now() - domCache.t < 10 * 60e3) return domCache.v;
+    if (domCache.busy) return domCache.busy;
+    domCache.busy = (async () => {
+      const pub = await ctx.publicIp().catch(() => '');
+      const sites = ctx.sites();
+      const list = [...new Set([CFG.panelDomain, ...sites.map((s) => s.domain), ...ctx.caddyDomains()].filter(Boolean))];
+      let out;
+      if (DEMO) {
+        out = list.map((d, i) => ({ domain: d, site: (sites.find((s) => s.domain === d) || {}).name || (d === CFG.panelDomain ? 'paneel' : ''), ips: [pub], pointsHere: true, tls: { ok: true, days: 61 - i * 7, issuer: "Let's Encrypt" } }));
+      } else {
+        out = await Promise.all(list.map(async (d) => {
+          let ips = []; let dnsErr = '';
+          try { ips = await dns.resolve4(d); } catch (e) { dnsErr = e.code === 'ENOTFOUND' ? 'bestaat niet (maak de naam aan op duckdns.org)' : e.code || e.message; }
+          return { domain: d, site: (sites.find((s) => s.domain === d) || {}).name || (d === CFG.panelDomain ? 'paneel' : ''), ips, dnsErr, pointsHere: !!pub && ips.includes(pub), tls: await tlsInfo(d) };
+        }));
+      }
+      // poort 80/443 via je publiek IP (dat gaat via je modem: werkt het, dan staan de poorten open)
+      let ports = { p80: null, p443: null };
+      if (DEMO) ports = { p80: true, p443: true };
+      else if (pub) { const [a, b] = await Promise.all([portOpen(pub, 80), portOpen(pub, 443)]); ports = { p80: a, p443: b }; }
+      domCache = { t: Date.now(), v: { publicIp: pub, domains: out, ports, at: Date.now() }, busy: null };
+      return domCache.v;
+    })().catch((e) => { domCache.busy = null; throw e; });
+    return domCache.busy;
+  }
+
+  // ------------------------------------------------------------ diensten en poorten (welke container gebruikt welke poort)
+  async function services() {
+    let rows;
+    if (DEMO) rows = [['caddy', 'caddy:2', '0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp'], ['serverpaneel', 'serverpaneel:latest', '0.0.0.0:3000->3000/tcp'], ['openspeedtest', 'openspeedtest/latest', '0.0.0.0:3010->3000/tcp'], ['nextcloud', 'nextcloud:29', '0.0.0.0:8081->80/tcp'], ['vakantie-planner', 'vakantie-planner', '0.0.0.0:8080->3000/tcp'], ['serverpaneel-printer', 'serverpaneel-printer', ''], ['duckdns', 'linuxserver/duckdns', '']];
+    else { const r = await ctx.run('docker', ['ps', '--format', '{{.Names}}|{{.Image}}|{{.Ports}}'], { quiet: true }); rows = r.out.split('\n').map((l) => l.split('|')).filter((x) => x[0]); }
+    const out = rows.map(([name, image, ports]) => {
+      const list = []; const seen = new Set();
+      for (const m of String(ports || '').matchAll(/(?:([\d.:[\]]+):)?(\d+)->(\d+)\/(tcp|udp)/g)) { const k = `${m[2]}/${m[4]}`; if (seen.has(k)) continue; seen.add(k); list.push({ host: Number(m[2]), container: Number(m[3]), proto: m[4] }); }
+      return { name, image, ports: list };
+    }).sort((a, b) => (b.ports.length > 0) - (a.ports.length > 0) || ((a.ports[0] || {}).host || 1e6) - ((b.ports[0] || {}).host || 1e6));
+    const st = out.find((s) => /openspeedtest/i.test(`${s.name} ${s.image}`) && s.ports.length);
+    const port = st ? st.ports[0].host : Number(process.env.OPENSPEEDTEST_PORT || 3010);
+    return { list: out, speedtest: { found: !!st, port, url: CFG.hostLanIp ? `http://${CFG.hostLanIp}:${port}` : '' } };
+  }
+
+  async function status() {
+    const [p, svc] = await Promise.all([pings(), services()]);
+    return { ...connection(), pings: p, traffic: traffic(), services: svc, publicIp: await ctx.publicIp().catch(() => ''), at: Date.now() };
+  }
+
   function routes(app) {
     app.get('/api/network', wrap(async (req, res) => res.json(await overview())));
+    app.get('/api/network/status', wrap(async (req, res) => res.json(await status())));
+    app.get('/api/network/domains', wrap(async (req, res) => res.json(await domainChecks(req.query.fresh === '1'))));
     app.get('/api/network/devices', wrap(async (req, res) => res.json(await devices())));
     app.post('/api/network/devices/refresh', wrap(async (req, res) => { store.write('net-names', {}); res.json(await devices()); }));
   }

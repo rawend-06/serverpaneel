@@ -1,6 +1,7 @@
 /* Rawendpaneel – opstarten, inloggen, menu, navigatie */
-import { $, $$, h, esc, icon, logo, api, toast, fail, bus, sheet, menu, ls, IS_IOS, STANDALONE, isMobile, debounce, sleep } from './core.js';
+import { $, $$, h, esc, icon, logo, api, toast, fail, bus, sheet, menu, closeMenu, ls, IS_IOS, STANDALONE, isMobile, debounce, sleep } from './core.js';
 import * as Live from './live.js';
+import * as Notifs from './notifs.js';
 import './datumuur.js';
 
 const BASE = document.querySelector('meta[name="rp-base"]').content;
@@ -9,20 +10,18 @@ export const app = { me: null, settings: null, overview: null, version: VERSION,
 
 // ---------------------------------------------------------------- pagina's
 const ROUTES = {
-  '': ['dashboard', 'Dashboard'], agenda: ['agenda', 'Agenda'], morgen: ['morgen', 'Morgen klaarleggen'], taken: ['tasks', 'Taken'], notities: ['notes', 'Notities'],
-  delen: ['share', 'Delen'], aftellen: ['countdowns', 'Aftellen'],
+  '': ['dashboard', 'Overzicht'], agenda: ['agenda', 'Agenda'], morgen: ['morgen', 'Morgen klaarleggen'], taken: ['tasks', 'Taken'], notities: ['notes', 'Notities'],
+  delen: ['share', 'Delen'], aftellen: ['countdowns', 'Aftellen'], printer: ['printer', 'Printer'],
   sites: ['sites', 'Websites'], server: ['server', 'Server'], containers: ['containers', 'Containers'], terminal: ['terminal', 'Terminal'], bestanden: ['files', 'Bestanden'], apps: ['apps', 'Apps-winkel'], databases: ['databases', 'Databases'], firewall: ['firewall', 'Firewall'], apparaten: ['devices', 'Apparaten'], netwerk: ['network', 'Netwerk'], energie: ['energy', 'Energie'], instellingen: ['settings', 'Instellingen'], meer: ['more', 'Meer'],
 };
-const NAV = [
-  ['', 'home', 'Dashboard'], ['agenda', 'cal', 'Agenda'], ['taken', 'tasks', 'Taken'], ['notities', 'note', 'Notities'], ['delen', 'clip', 'Delen'],
-  '-', ['sites', 'globe', 'Websites'], ['apps', 'bag', 'Apps-winkel'], ['databases', 'disk', 'Databases'], ['server', 'server', 'Server'], ['containers', 'box', 'Containers'], ['terminal', 'terminal', 'Terminal'], ['bestanden', 'folder', 'Bestanden'],
-  '-', ['netwerk', 'wifi', 'Netwerk'], ['firewall', 'shield', 'Firewall'], ['apparaten', 'wifi', 'Apparaten'], ['energie', 'bolt', 'Energie'],
-  '-', ['instellingen', 'sliders', 'Instellingen'],
+// zijbalk op laptop, in drie groepen
+const SECTIONS = [
+  ['Mijn dag', [['', 'home', 'Overzicht'], ['agenda', 'cal', 'Agenda'], ['taken', 'tasks', 'Taken'], ['notities', 'note', 'Notities'], ['aftellen', 'flag', 'Aftellen'], ['morgen', 'bag', 'Morgen klaarleggen'], ['delen', 'clip', 'Delen']]],
+  ['Server', [['sites', 'globe', 'Websites'], ['server', 'server', 'Server'], ['netwerk', 'wifi', 'Netwerk'], ['containers', 'box', 'Containers'], ['terminal', 'terminal', 'Terminal'], ['printer', 'printer', 'Printer'], ['bestanden', 'folder', 'Bestanden']]],
+  ['Beheer', [['apps', 'store', 'Apps-winkel'], ['databases', 'disk', 'Databases'], ['firewall', 'shield', 'Firewall'], ['apparaten', 'power', 'Apparaten'], ['energie', 'bolt', 'Energie']]],
 ];
-const TOP = [['', 'home', 'Overzicht'], ['sites', 'globe', 'Websites'], ['server', 'server', 'Server'], ['netwerk', 'wifi', 'Netwerk'], ['terminal', 'terminal', 'Terminal'], ['agenda', 'cal', 'Agenda'], ['taken', 'tasks', 'Taken']];
-const TOPKEYS = new Set(TOP.map((t) => t[0]));
 const BNAV = [['', 'home', 'Home'], ['agenda', 'cal', 'Agenda'], ['taken', 'tasks', 'Taken'], ['sites', 'globe', 'Sites'], ['meer', 'menu', 'Meer']];
-const MORE = new Set(['notities', 'delen', 'aftellen', 'server', 'containers', 'terminal', 'bestanden', 'apps', 'databases', 'firewall', 'apparaten', 'energie', 'netwerk', 'instellingen', 'meer', 'morgen']);
+const MORE = new Set(['notities', 'delen', 'aftellen', 'server', 'containers', 'terminal', 'bestanden', 'apps', 'databases', 'firewall', 'apparaten', 'energie', 'netwerk', 'instellingen', 'meer', 'morgen', 'printer']);
 
 function parseHash() {
   const raw = location.hash.replace(/^#\/?/, '');
@@ -71,14 +70,14 @@ async function loginScreen(me) {
   const hasPk = pk.secure && pk.count > 0 && window.PublicKeyCredential;
   root.innerHTML = `<div class="login"><div class="login-box">
     <div class="logo">${logo()}</div><h1>Rawendpaneel</h1><p data-sub>${me.demo ? 'Demo op je eigen pc · wachtwoord: <code>demo123456</code>' : 'Welkom terug'}</p>
-    ${hasPk ? `<div class="fid">${icon('face')}</div><button class="btn pri lg block" data-pk>${IS_IOS ? 'Inloggen met Face ID' : 'Inloggen met vingerafdruk / Face ID'}</button><button class="btn ghost block" style="margin-top:10px" data-pwbtn>Wachtwoord gebruiken</button>` : ''}
+    ${hasPk ? `<div class="fid">${icon('face')}</div><button class="btn pri lg block" data-pk>${IS_IOS ? 'Inloggen met Face ID' : 'Inloggen met vingerafdruk / Face ID'}</button><button class="btn ghost block" style="margin-top:8px" data-pwbtn>Wachtwoord gebruiken</button>` : ''}
     <form class="${hasPk ? 'hidden' : ''}" autocomplete="on">
       <label class="field" data-pwf><span>Wachtwoord</span><input type="password" name="password" autocomplete="current-password" required></label>
       <label class="field hidden" data-code><span>Code uit je authenticator-app</span><input name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••"></label>
       <p class="error" data-err></p>
       <button class="btn pri lg block">Inloggen</button>
     </form>
-    <p class="small faint" style="margin-top:22px">${hasPk ? `${icon('lock', 'xs')} Je gezicht/vingerafdruk blijft op je toestel` : ''}</p>
+    <p class="login-foot">${icon('lock', 'xs')}${hasPk ? 'Je gezicht/vingerafdruk blijft op je toestel' : 'Beveiligd met je wachtwoord' + (me.totp ? ' en 2FA' : '')}</p>
   </div></div>`;
   const f = $('form', root), err = $('[data-err]', f);
   const pkBtn = $('[data-pk]', root);
@@ -117,38 +116,56 @@ async function startApp() {
   Live.on('settings', async () => { try { app.settings = await api('GET', '/api/settings'); bus.emit('settings', app.settings); } catch { /* */ } });
   Live.on('stats', sideStats);
   Live.on('status', (ok) => { document.body.classList.toggle('offline', !ok && !navigator.onLine); });
+  Notifs.start();
+  Notifs.onChange(() => { const n = Notifs.unread(); for (const b of $$('[data-badge="notif"]')) { b.textContent = n > 99 ? '99+' : n; b.classList.toggle('hidden', !n); } });
   registerSW();
   checkVersion(); setInterval(checkVersion, 60e3);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkVersion(); refreshBadges(); } });
 }
 function renderShell() {
+  const link = ([r, ic, l]) => `<a href="#/${r}" data-r="${r}" title="${esc(l)}">${icon(ic)}<span>${esc(l)}</span>${r === 'taken' ? '<span class="badge hidden" data-badge="tasks"></span>' : ''}</a>`;
   $('#root').innerHTML = `<div class="app">
-    <header class="topbar"><div class="tb-in">
-      <a class="brand" href="#/"><div class="logo">${logo()}</div><b>Rawendpaneel</b></a>
-      <nav class="tnav" aria-label="Hoofdmenu">${TOP.map(([r, ic, l]) => `<a href="#/${r}" data-r="${r}">${l}${r === 'taken' ? '<span class="badge hidden" data-badge="tasks"></span>' : ''}</a>`).join('')}<button class="tmore" data-more aria-haspopup="menu">Meer${icon('down', 'xs')}</button></nav>
-      <button class="tb-search" data-search>${icon('search', 'sm')}<span>Zoek of voeg toe…</span><kbd>Ctrl K</kbd></button>
-      <span class="tb-live" title="Live verbinding met je server"><span class="dot" data-live-dot></span><span data-live-txt>live</span></span>
-    </div></header>
+    <aside class="side" aria-label="Menu">
+      <div class="side-head"><a class="brand" href="#/" aria-label="Rawendpaneel – overzicht"><div class="logo">${logo()}</div><b>Rawendpaneel</b></a>
+        <button class="iconbtn" data-bell aria-label="Meldingen" title="Meldingen">${icon('bell', 'sm')}<span class="pip hidden" data-badge="notif"></span></button></div>
+      <button class="side-search" data-search title="Zoek of voeg toe (Ctrl K)">${icon('search', 'sm')}<span>Zoek of voeg toe…</span><kbd>Ctrl K</kbd></button>
+      <nav class="snav" aria-label="Hoofdmenu">${SECTIONS.map(([t, items]) => `<h6>${esc(t)}</h6>${items.map(link).join('')}`).join('')}</nav>
+      <div class="side-foot">
+        <nav class="snav" aria-label="Instellingen" style="flex:none">${link(['instellingen', 'sliders', 'Instellingen'])}</nav>
+        <div class="side-stats">${[['cpu', 'CPU'], ['mem', 'RAM'], ['temp', 'TEMP']].map(([k, l]) => `<a href="#/server" data-ss-box="${k}"><small>${l}</small><b data-ssv="${k}">–</b><div class="meter"><span data-ss="${k}" style="width:0"></span></div></a>`).join('')}</div>
+        <div class="side-live" title="Live verbinding met je server"><span class="dot" data-live-dot></span><span class="grow" data-live-txt>live verbonden</span></div>
+      </div>
+    </aside>
     <main class="main" id="page"></main>
+    <nav class="bnav" aria-label="Menu">${BNAV.map((n) => `<a href="#/${n[0]}" data-r="${n[0]}"><span class="pill2">${icon(n[1])}</span>${n[2]}${n[0] === 'taken' ? '<span class="badge hidden" data-badge="tasks"></span>' : ''}</a>`).join('')}</nav>
   </div>
-  <nav class="bnav">${BNAV.map((n) => `<a href="#/${n[0]}" data-r="${n[0]}"><span class="pill2">${icon(n[1])}</span>${n[2]}${n[0] === 'taken' ? '<span class="badge hidden" data-badge="tasks"></span>' : ''}</a>`).join('')}</nav>
   <button class="fab" aria-label="Snel toevoegen">${icon('plus')}</button>`;
   $('.fab').onclick = () => (fabHandler ? fabHandler() : quickAdd());
   $('[data-search]').onclick = () => searchAll();
-  $('[data-more]').onclick = (e) => menu(e.currentTarget, NAV.filter((n) => n !== '-' && !TOPKEYS.has(n[0])).map(([r, ic, l]) => ({ label: l, icon: ic, onClick: () => go(r) })));
-  Live.on('status', (ok) => { const d = $('[data-live-dot]'); if (d) { d.className = `dot ${ok ? '' : 'w'}`; $('[data-live-txt]').textContent = ok ? 'live' : 'verbinden…'; } });
+  $('[data-bell]').onclick = (e) => Notifs.openPanel(e.currentTarget);
+  Live.on('status', (ok) => { const d = $('[data-live-dot]'); if (d) { d.className = `dot ${ok ? '' : 'w'}`; $('[data-live-txt]').textContent = ok ? 'live verbonden' : 'verbinden…'; } });
 }
 function sideStats(d) {
   if (!d || !d.now) return;
-  const set = (k, pct, txt) => { const b = $(`[data-ss="${k}"]`); if (b) b.style.width = `${Math.max(2, Math.min(100, pct))}%`; const v = $(`[data-ssv="${k}"]`); if (v) v.textContent = txt; };
-  set('cpu', d.now.cpu || 0, `${Math.round(d.now.cpu || 0)}%`);
-  const mp = d.mem ? (d.mem.used / d.mem.total) * 100 : 0; set('mem', mp, `${Math.round(mp)}%`);
-  if (d.now.temp == null) $('[data-ss-temp]')?.classList.add('hidden'); else set('temp', d.now.temp, `${Math.round(d.now.temp)}°`);
+  const set = (k, pct, txt, warn) => { const b = $(`[data-ss="${k}"]`); if (b) { b.style.width = `${Math.max(2, Math.min(100, pct))}%`; b.parentElement.className = `meter ${warn || ''}`; } const v = $(`[data-ssv="${k}"]`); if (v) v.textContent = txt; };
+  const lvl = (v, w, b) => (v >= b ? 'b' : v >= w ? 'w' : '');
+  set('cpu', d.now.cpu || 0, `${Math.round(d.now.cpu || 0)}%`, lvl(d.now.cpu, 80, 95));
+  const mp = d.mem ? (d.mem.used / d.mem.total) * 100 : 0; set('mem', mp, `${Math.round(mp)}%`, lvl(mp, 85, 95));
+  if (d.now.temp == null) set('temp', 0, '–'); else set('temp', d.now.temp, `${Math.round(d.now.temp)}°`, lvl(d.now.temp, 70, 80));
 }
 let fabHandler = null;
 export function setFab(fn, { hide = false, iconName = 'plus' } = {}) {
-  fabHandler = fn; document.body.classList.toggle('no-fab', hide);
+  fabHandler = fn; document.body.classList.toggle('no-fab', hide); document.body.classList.toggle('has-fab', !hide);
   const f = $('.fab'); if (f) f.innerHTML = icon(iconName);
+}
+// hoe een pagina op het scherm staat: 'all' = past altijd op het scherm, 'desk' = enkel op laptop (gsm mag scrollen), '' = scrolt
+function layoutFor(page) {
+  return (mode = '', extra = '') => { page.className = `main ${mode === 'all' ? 'fit' : mode === 'desk' ? 'fit-desk' : ''} ${extra}`.trim(); };
+}
+// kaarten zacht laten invallen, één na één
+function stagger(page) {
+  const els = $$('.card, .wg, .core3, .stat, .site-card, .ncard, .cd-card, .hc, .app-card', page).filter((el) => el.offsetParent !== null).slice(0, 18);
+  els.forEach((el, i) => { el.classList.add('rise'); el.style.animationDelay = `${Math.min(i, 12) * 28}ms`; el.addEventListener('animationend', () => { el.classList.remove('rise'); el.style.animationDelay = ''; }, { once: true }); });
 }
 async function route() {
   if (!app.started) return;
@@ -157,32 +174,38 @@ async function route() {
   if (!def) { go(''); return; }
   const key = `${r.name}/${r.params.join('/')}?${new URLSearchParams(r.query)}`;
   for (const a of $$('[data-r]')) {
-    const on = a.dataset.r === r.name || (a.dataset.r === 'meer' && MORE.has(r.name)) || (a.dataset.r === 'sites' && r.name === 'sites');
-    a.classList.toggle('on', on && !(a.closest('.side') && a.dataset.r === 'meer'));
     if (a.closest('.bnav')) a.classList.toggle('on', a.dataset.r === r.name || (a.dataset.r === 'meer' && MORE.has(r.name)));
+    else a.classList.toggle('on', a.dataset.r === r.name);
+    if (a.classList.contains('on')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
-  $('[data-more]')?.classList.toggle('on', !TOPKEYS.has(r.name));
   // zelfde pagina, andere parameters: de pagina mag dat zelf afhandelen
   if (current.name === def[0] && current.update) { current.key = key; const handled = await current.update(r); if (handled !== false) return; }
   if (current.cleanup) { try { current.cleanup(); } catch (e) { console.error(e); } }
   setFab(null);
+  closeMenu(); Notifs.closePanel();
   // nieuw element: zo blijven er geen klik-handlers van de vorige pagina hangen
-  const oldPage = $('#page'); const page = oldPage.cloneNode(false); oldPage.replaceWith(page);
+  const oldPage = $('#page'); const page = oldPage.cloneNode(false); page.className = 'main'; oldPage.replaceWith(page);
   document.title = `${def[1]} · Rawendpaneel`;
   current = { name: def[0], cleanup: null, key, update: null };
   try {
     const mod = await import(`./pages/${def[0]}.js`);
     if (current.key !== key) return; // ondertussen al verder geklikt
-    const res = await mod.default(page, { ...r, app, go, setFab, quickAdd, searchAll });
+    const res = await mod.default(page, { ...r, app, go, setFab, quickAdd, searchAll, layout: layoutFor(page) });
     if (typeof res === 'function') current.cleanup = res;
     else if (res) { current.cleanup = res.cleanup || null; current.update = res.update || null; }
-  } catch (e) { console.error(e); page.innerHTML = `<div class="card"><b>Deze pagina kon niet laden</b><p class="muted small">${esc(e.message)}</p></div>`; }
-  if (!r.query.keep) scrollTo({ top: 0 });
+  } catch (e) {
+    console.error(e);
+    page.innerHTML = `<div class="top"><div class="grow"><h1>${esc(def[1])}</h1></div></div><div class="errbox">${icon('alert')}<div><b>Deze pagina kon niet laden</b>${esc(e.message)}<br><button class="btn sm" onclick="location.reload()">Opnieuw laden</button></div></div>`;
+    $('.errbox button', page).onclick = () => location.reload();
+  }
+  page.classList.add('enter'); setTimeout(() => page.classList.remove('enter'), 400);
+  stagger(page);
+  if (!r.query.keep) page.scrollTop = 0;
   if (r.query.snel) setTimeout(() => quickAdd(), 150);
 }
 addEventListener('hashchange', route);
 
-// ---------------------------------------------------------------- tellers (taken vandaag, meldingen)
+// ---------------------------------------------------------------- tellers (taken vandaag)
 async function refreshBadges() {
   try {
     const t = await api('GET', '/api/tasks');
@@ -230,10 +253,10 @@ export function quickAdd(initial = '') {
 }
 // ---------------------------------------------------------------- zoeken overal (Ctrl K)
 const ACTIONS = [
-  ['Snel toevoegen (afspraak, taak, notitie…)', () => quickAdd()], ['Website online zetten', () => go('sites?nieuw=1')],
+  ['Snel toevoegen (afspraak, taak, notitie…)', () => quickAdd()], ['Afdrukken', () => go('printer')], ['Website online zetten', () => go('sites?nieuw=1')],
   ['Terminal openen', () => go('terminal')], ['App installeren', () => go('apps')], ['Bestanden bekijken', () => go('bestanden')],
   ['Firewall en poorten', () => go('firewall')], ['Computer aanzetten (Wake-on-LAN)', () => go('apparaten')], ['Stroomverbruik', () => go('energie')],
-  ['Opruimen (oude images, cache)', () => go('server?tab=onderhoud')], ['Processen bekijken', () => go('server?tab=processen')], ['Instellingen', () => go('instellingen')],
+  ['Onderhoud: updates, opruimen, logs', () => go('server?tab=onderhoud')], ['Processen bekijken', () => go('server?tab=processen')], ['Instellingen', () => go('instellingen')], ['Printer instellen', () => go('instellingen/printer')],
 ];
 export function searchAll(initial = '') {
   const s = sheet({ title: '', body: `<div class="sp"><label class="sp-in">${icon('search')}<span class="sr">Zoek in je hele paneel</span><input data-q placeholder="Zoek sites, containers, bestanden, notities… of typ > voor een actie" autocomplete="off" value="${esc(initial)}" autofocus><kbd>Esc</kbd></label><div class="sp-res" data-res role="listbox"></div><div class="sp-foot"><span>↑↓ kiezen</span><span>↵ openen</span><span>&gt; acties</span></div></div>`, size: 'wide' });

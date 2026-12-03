@@ -1,6 +1,7 @@
 /* Notities: kaartjes zoals Google Keep, vastgepind bovenaan, kleuren, mappen, afvinklijstjes en een opmaakbalk. Bewaart vanzelf. */
 import { $, $$, esc, icon, api, toast, fail, sheet, menu, confirmSheet, prompt, debounce, ago, md, isMobile, copyText, emptyState, bus } from '../core.js';
 import * as Live from '../live.js';
+import { printHtml, printableMd } from '../print.js';
 
 const CLIENT = Math.random().toString(36).slice(2, 8);
 const COLORS = [['', 'Geen'], ['indigo', 'Indigo'], ['blauw', 'Blauw'], ['paars', 'Paars'], ['groen', 'Groen'], ['geel', 'Geel'], ['roze', 'Roze'], ['grijs', 'Grijs']];
@@ -25,15 +26,16 @@ export default async function notes(root, ctx) {
   let data = { notes: [], folders: [] };
   let folder = ctx.query.map || '';
   let q = '';
+  ctx.layout('desk', 'notes');
   root.innerHTML = `
-    <div class="top"><div class="grow"><h1>Notities</h1><p data-sub>&nbsp;</p></div>
+    <div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="ib hero">${icon('note')}</div><div class="grow"><h1>Notities</h1><p data-sub>&nbsp;</p></div>
       <div class="actions"><button class="btn" data-newlist>${icon('tasks', 'sm')}Lijstje</button><button class="btn pri" data-new>${icon('plus', 'sm')}Notitie</button></div></div>
     <div class="ntools">
       <label class="sbox">${icon('search', 'sm')}<input data-q type="search" placeholder="Zoeken in je notities"></label>
       <div class="nfolders" data-folders></div>
     </div>
-    <div class="nquick m-only" style="margin-bottom:14px"><button class="nq" data-new>${icon('edit', 'sm')}Notitie…</button><button class="nq" data-newlist aria-label="Nieuw lijstje">${icon('tasks', 'sm')}</button></div>
-    <div data-list></div>`;
+    <div class="nquick m-only"><button class="nq" data-new>${icon('edit', 'sm')}Notitie…</button><button class="nq" data-newlist aria-label="Nieuw lijstje">${icon('tasks', 'sm')}</button></div>
+    <div data-list class="nscroll fill"><div class="ngrid">${Array.from({ length: 8 }, (_, i) => `<div class="ncard"><span class="skel l1" style="display:block;margin-bottom:10px"></span><span class="skel" style="display:block;height:${40 + (i % 3) * 22}px"></span></div>`).join('')}</div></div>`;
   ctx.setFab(() => openEditor(null));
 
   async function load() {
@@ -93,7 +95,7 @@ export default async function notes(root, ctx) {
     const ned = s.$('[data-ned]'), area = s.$('[data-area]'), stEl = s.$('[data-state]');
     const setState = (t) => { if (stEl) stEl.textContent = t; };
     const pinBtn = s.$('[data-pin]');
-    const paintPin = () => { pinBtn.style.color = cur.pinned ? 'var(--p2)' : ''; pinBtn.title = cur.pinned ? 'Losmaken' : 'Vastpinnen'; };
+    const paintPin = () => { pinBtn.style.color = cur.pinned ? 'var(--p)' : ''; pinBtn.title = cur.pinned ? 'Losmaken' : 'Vastpinnen'; };
     paintPin();
     function drawArea(focus) {
       s.$$('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
@@ -170,6 +172,7 @@ export default async function notes(root, ctx) {
       { label: 'Tekst kopiëren', icon: 'copy', onClick: () => copyText(`${cur.title ? `${cur.title}\n\n` : ''}${cur.body}`) },
       { label: 'Naar je klembord (Delen)', icon: 'clip', onClick: async () => { try { await api('POST', '/api/clipboard', { text: `${cur.title ? `${cur.title}\n` : ''}${cur.body}` }); toast('Op je gedeeld klembord gezet', { icon: 'clip' }); } catch (x) { fail(x); } } },
       ...(isList(cur.body) ? [{ label: 'Afgevinkte items wissen', icon: 'tick', onClick: () => { cur.body = cur.body.split('\n').filter((l) => !/^\s*[-*] \[[xX]\]/.test(l)).join('\n'); save(); drawArea(); } }, { label: 'Alles terug afvinken', icon: 'undo', onClick: () => { cur.body = cur.body.replace(/^(\s*[-*] )\[[xX]\]/gm, '$1[ ]'); save(); drawArea(); } }] : []),
+      { label: 'Afdrukken', icon: 'printer', onClick: async () => { await flush(true); s.close(); printHtml(cur.title || firstLine(cur.body) || 'Notitie', `${cur.title ? `<h1>${esc(cur.title)}</h1>` : ''}${printableMd(cur.body)}`); } },
       { label: 'Downloaden (.md)', icon: 'download', onClick: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`${cur.title ? `# ${cur.title}\n\n` : ''}${cur.body}`], { type: 'text/markdown' })); a.download = `${(cur.title || 'notitie').replace(/[^\w\- ]+/g, '').slice(0, 60) || 'notitie'}.md`; a.click(); } },
       ...(cur.quick ? [] : ['-', { label: 'Verwijderen', icon: 'trash', danger: true, onClick: async () => {
         const copy = { ...cur }; deleted = true;

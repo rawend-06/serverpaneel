@@ -1,24 +1,27 @@
 /* Instellingen: account en beveiliging, meldingen, agenda + gsm-synchronisatie, weergave. */
-import { $, $$, esc, icon, api, toast, fail, sheet, confirmSheet, prompt, ago, fmtBytes, copyText, ls, IS_IOS, STANDALONE, emptyState, bus, debounce } from '../core.js';
+import { $, $$, esc, icon, api, toast, fail, sheet, confirmSheet, prompt, ago, fmtBytes, copyText, ls, IS_IOS, STANDALONE, emptyState, bus, debounce, skel, errorBox } from '../core.js';
 import * as Live from '../live.js';
 import { pushState, enablePush, disablePush, setTheme } from '../main.js';
 import { loadCals, calendarSettings, addCalendar, alarmLabel } from './agenda.js';
+import { printerSettings } from './printer-settings.js';
 
-const SECTIONS = [['account', 'Account', 'lock'], ['meldingen', 'Meldingen', 'bell'], ['agenda', 'Agenda', 'cal'], ['gsm', 'Gsm koppelen', 'repeat'], ['weergave', 'Weergave', 'sun']];
+const SECTIONS = [['account', 'Account', 'lock'], ['meldingen', 'Meldingen', 'bell'], ['printer', 'Printer', 'printer'], ['agenda', 'Agenda', 'cal'], ['gsm', 'Gsm koppelen', 'repeat'], ['weergave', 'Weergave', 'sun']];
 
 export default async function settings(root, ctx) {
   let sec = SECTIONS.some((s) => s[0] === ctx.params[0]) ? ctx.params[0] : 'account';
-  root.innerHTML = `<div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="grow"><h1>Instellingen</h1><p class="small faint">versie ${esc(ctx.app.version)}</p></div></div>
-    <div class="tabs">${SECTIONS.map(([k, l]) => `<button data-s="${k}" class="${k === sec ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <div data-body style="max-width:760px"></div>`;
+  ctx.layout('desk', 'set');
+  root.innerHTML = `<div class="set-page fill"><div class="top"><a class="iconbtn back" href="#/meer" aria-label="Terug">${icon('left')}</a><div class="ib hero">${icon('sliders')}</div><div class="grow"><h1>Instellingen</h1><p>Rawendpaneel · versie ${esc(ctx.app.version)}</p></div></div>
+    <div class="tabs m-only">${SECTIONS.map(([k, l]) => `<button data-s="${k}" class="${k === sec ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="set-wrap fill"><nav class="set-nav" aria-label="Onderdelen">${SECTIONS.map(([k, l, ic]) => `<button data-s="${k}" class="${k === sec ? 'on' : ''}">${icon(ic, 'sm')}${l}</button>`).join('')}</nav>
+      <div class="set-body"><div data-body></div></div></div></div>`;
   ctx.setFab(null, { hide: true });
   let cleanup = null;
   function show(s) {
     if (cleanup) { cleanup(); cleanup = null; }
     sec = s; $$('[data-s]', root).forEach((b) => b.classList.toggle('on', b.dataset.s === s));
     history.replaceState(null, '', `#/instellingen/${s}`);
-    const b = $('[data-body]', root); b.innerHTML = '<div class="row muted" style="padding:16px"><span class="spinner"></span></div>';
-    Promise.resolve(({ account, meldingen, agenda, gsm, weergave })[s](b, ctx)).then((c) => { cleanup = typeof c === 'function' ? c : null; }).catch((e) => { b.innerHTML = `<p class="error">${esc(e.message)}</p>`; });
+    const b = $('[data-body]', root); b.innerHTML = skel(4, { avatar: false });
+    Promise.resolve(({ account, meldingen, printer: printerSettings, agenda, gsm, weergave })[s](b, ctx)).then((c) => { cleanup = typeof c === 'function' ? c : null; b.classList.add('rise'); setTimeout(() => b.classList.remove('rise'), 320); }).catch((e) => { b.innerHTML = errorBox('Kon niet laden', e.message); });
   }
   root.addEventListener('click', (e) => { const t = e.target.closest('[data-s]'); if (t) show(t.dataset.s); });
   show(sec);
@@ -77,7 +80,7 @@ async function account(b, ctx) {
 // ======================================================================= meldingen
 async function meldingen(b, ctx) {
   const [st, ps, devs] = await Promise.all([api('GET', '/api/settings'), pushState().catch(() => ({ supported: false })), api('GET', '/api/push/devices').catch(() => [])]);
-  const P = [['reminders', 'Herinneringen van afspraken', 'cal'], ['tasks', 'Taken die vandaag af moeten', 'tasks'], ['evening', 'Elke avond: je dag van morgen + meenemen', 'bag'], ['countdown', 'Aftellen (nog 1 dag, vandaag)', 'flag'], ['sites', 'Een site gaat offline of komt terug', 'globe'], ['server', 'Server: te warm, schijf bijna vol, herstart', 'server']];
+  const P = [['reminders', 'Herinneringen van afspraken', 'cal'], ['tasks', 'Taken die vandaag af moeten', 'tasks'], ['evening', 'Elke avond: je dag van morgen + meenemen', 'bag'], ['countdown', 'Aftellen (nog 1 dag, vandaag)', 'flag'], ['sites', 'Een site gaat offline of komt terug', 'globe'], ['server', 'Server: te warm, schijf bijna vol, herstart', 'server'], ['printer', 'Printer: toner of drum bijna op, papier op, storing, offline', 'printer']];
   b.innerHTML = `
     <div class="sec-title">Dit toestel</div>
     <div class="grp">${!ps.supported ? `<div class="rw">${icon('info')}<span class="grow">${ps.noSw ? 'Meldingen werken pas als het paneel via https geopend is (je domein), niet via het lokale IP.' : ps.iosNeedsInstall ? 'Op iPhone: open Safari → Deel → <b>Zet op beginscherm</b>, en open het paneel van daar. Dan kan je meldingen aanzetten.' : 'Deze browser ondersteunt geen meldingen.'}</span></div>`

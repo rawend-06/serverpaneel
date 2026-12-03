@@ -93,6 +93,16 @@ const P = {
   activity: 'M22 12h-4l-3 9L9 3l-3 9H2',
   thumbup: 'M7 10v11M7 10l4-8a3 3 0 0 1 3 3v4h5.5a2 2 0 0 1 2 2.3l-1.3 8a2 2 0 0 1-2 1.7H7M7 10H4a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3',
   thumbdown: 'M17 14V3M17 14l-4 8a3 3 0 0 1-3-3v-4H4.5a2 2 0 0 1-2-2.3l1.3-8a2 2 0 0 1 2-1.7H17M17 14h3a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1h-3',
+  printer: 'M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2M6 14h12v7H6zM17 12h.01',
+  store: 'M3 9l1.5-5h15L21 9M4 9v11h16V9M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0M10 20v-5h4v5',
+  paste: 'M9 4h6v3H9zM8 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2M9 12h6M9 16h4',
+  check: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM8 12l3 3 5-6',
+  drum: 'M12 3a9 4 0 1 0 0 .01M3 7v10c0 2.2 4 4 9 4s9-1.8 9-4V7M3 12c0 2.2 4 4 9 4s9-1.8 9-4',
+  toner: 'M7 3h10v4H7zM6 7h12v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1zM10 11h4',
+  log: 'M4 4h16v16H4zM8 9h8M8 13h8M8 17h5',
+  sleep: 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79zM15 4h4l-4 4h4',
+  plug: 'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4',
+  route: 'M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 15V9a4 4 0 0 1 4-4h6M18 9v6a4 4 0 0 1-4 4H8',
 };
 // het logo (R met serverlampjes)
 let logoN = 0;
@@ -106,6 +116,8 @@ const DAYS = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag'
 const DSH = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
 export const T = { MONTHS, MON, DAYS, DSH };
 export const pad = (n) => String(n).padStart(2, '0');
+// datum als 14/10/2026
+export const dmy = (t) => { const d = new Date(t); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`; };
 export const hm = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 export const ymd = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 export const sod = (t = Date.now()) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -154,7 +166,7 @@ export function ago(t) {
   if (s < 45) return 'zojuist'; if (s < 3600) return `${Math.round(s / 60)} min geleden`;
   if (s < 86400) return `${Math.round(s / 3600)} u geleden`; if (s < 172800) return 'gisteren';
   if (s < 7 * 86400) return `${Math.round(s / 86400)} dagen geleden`;
-  return new Date(t).toLocaleDateString('nl-BE', { day: 'numeric', month: 'short', year: 'numeric' });
+  return dmy(t);
 }
 export function until(t) {
   const m = Math.round((t - Date.now()) / 60000);
@@ -201,7 +213,9 @@ export function toast(msg, o = {}) {
   let box = $('.toasts'); if (!box) { box = h('<div class="toasts" role="status" aria-live="polite"></div>'); document.body.appendChild(box); }
   const t = h(`<div class="toast ${o.err ? 'err' : ''}">${o.err ? icon('alert', 'sm') : o.icon ? icon(o.icon, 'sm') : ''}<span>${esc(msg)}</span>${o.action ? `<button class="act">${esc(o.action)}</button>` : ''}</div>`);
   box.appendChild(t);
-  const close = () => { t.style.opacity = '0'; t.style.transform = 'translateY(8px)'; t.style.transition = '.2s'; setTimeout(() => t.remove(), 220); };
+  while (box.children.length > 3) box.firstElementChild.remove();
+  let gone = false;
+  const close = () => { if (gone) return; gone = true; t.classList.add('out'); setTimeout(() => t.remove(), 200); };
   if (o.action) $('.act', t).onclick = () => { close(); o.onAction && o.onAction(); };
   setTimeout(close, o.ms || (o.action ? 6000 : 3200));
   return close;
@@ -219,10 +233,12 @@ export function sheet({ title = '', sub = '', body = '', foot = '', size = '', i
   if (typeof body === 'string') b.innerHTML = body; else if (body) b.appendChild(body);
   document.body.appendChild(d);
   let closed = false;
-  const close = (v) => { if (closed) return; closed = true; d.close(); };
+  // sluiten met een korte animatie (vensters glijden weg in plaats van te verdwijnen)
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const close = () => { if (closed) return; closed = true; if (reduce) { d.close(); return; } d.classList.add('closing'); setTimeout(() => d.close(), 200); };
   d.addEventListener('close', () => { closed = true; openSheets--; d.remove(); onClose && onClose(); if (!openSheets) document.documentElement.style.overflow = ''; });
   d.addEventListener('click', (e) => { if (e.target === d && !d.dataset.busy) close(); });
-  d.addEventListener('cancel', (e) => { if (d.dataset.busy) e.preventDefault(); });
+  d.addEventListener('cancel', (e) => { e.preventDefault(); if (!d.dataset.busy) close(); });
   $$('[data-close], [data-cancel]', d).forEach((x) => x.addEventListener('click', (e) => { e.preventDefault(); if (d.dataset.busy && !confirm('Er is nog iets bezig. Toch sluiten? (Het gaat op de server gewoon verder.)')) return; close(); }));
   if (onSave) $$('[data-save]', d).forEach((x) => x.addEventListener('click', (e) => { e.preventDefault(); onSave(); }));
   // op de gsm naar beneden vegen om te sluiten
@@ -230,7 +246,7 @@ export function sheet({ title = '', sub = '', body = '', foot = '', size = '', i
   let y0 = null;
   const start = (e) => { y0 = e.touches[0].clientY; };
   const move = (e) => { if (y0 == null) return; const dy = e.touches[0].clientY - y0; if (dy > 0) { box.style.transform = `translateY(${dy}px)`; box.style.transition = 'none'; } };
-  const end = (e) => { if (y0 == null) return; const dy = (e.changedTouches[0].clientY - y0); y0 = null; box.style.transition = ''; if (dy > 110) close(); else box.style.transform = ''; };
+  const end = (e) => { if (y0 == null) return; const dy = (e.changedTouches[0].clientY - y0); y0 = null; box.style.transition = 'transform .2s cubic-bezier(.2,.8,.2,1)'; if (dy > 110) { box.style.transform = 'translateY(100%)'; closed = true; setTimeout(() => d.close(), 190); } else box.style.transform = ''; };
   for (const el of [grab, $('.sh-head', d)]) { el.addEventListener('touchstart', start, { passive: true }); el.addEventListener('touchmove', move, { passive: true }); el.addEventListener('touchend', end); }
   d.showModal(); openSheets++;
   document.documentElement.style.overflow = 'hidden';
@@ -275,7 +291,7 @@ export function menu(anchor, items) {
   setTimeout(() => document.addEventListener('click', closeMenu, { once: true }), 0);
 }
 export function closeMenu() { if (menuEl) { menuEl.remove(); menuEl = null; } }
-addEventListener('scroll', closeMenu, { passive: true });
+addEventListener('scroll', closeMenu, { passive: true, capture: true });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 
 // ---------------------------------------------------------------- even bevestigen dat jij het bent
@@ -312,16 +328,60 @@ export function stepUp(reason) {
 }
 
 // ---------------------------------------------------------------- kleine bouwstenen
-export function ring(pct, { color = 'var(--p2)', label, size = 62 } = {}) {
+export function ring(pct, { color = 'var(--p)', label, size = 62 } = {}) {
   const r = 26, C = 2 * Math.PI * r, v = Math.max(0, Math.min(100, pct || 0));
-  return `<div class="ring" style="width:${size}px;height:${size}px"><svg viewBox="0 0 62 62"><circle cx="31" cy="31" r="${r}" fill="none" stroke="var(--line2)" stroke-width="6"/><circle cx="31" cy="31" r="${r}" fill="none" stroke="${color}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${(C * v) / 100} ${C}"/></svg><div class="v">${label ?? `${Math.round(v)}%`}</div></div>`;
+  return `<div class="ring" style="width:${size}px;height:${size}px"><svg viewBox="0 0 62 62"><circle cx="31" cy="31" r="${r}" fill="none" stroke="var(--line-2)" stroke-width="6"/><circle cx="31" cy="31" r="${r}" fill="none" stroke="${color}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${(C * v) / 100} ${C}"/></svg><div class="v">${label ?? `${Math.round(v)}%`}</div></div>`;
 }
 export function setRing(el, pct, label) {
   const c = el.querySelectorAll('circle')[1]; if (!c) return;
   const C = 2 * Math.PI * 26; c.setAttribute('stroke-dasharray', `${(C * Math.max(0, Math.min(100, pct || 0))) / 100} ${C}`);
   const v = el.querySelector('.v'); if (v && label != null) v.textContent = label;
 }
-export function emptyState(ic, title, text, btn = '') { return `<div class="empty"><div class="ei">${icon(ic, 'lg')}</div><b>${esc(title)}</b><div class="small">${text}</div>${btn}</div>`; }
+export function emptyState(ic, title, text, btn = '', small = false) { return `<div class="empty ${small ? 'sm' : ''}"><div class="ei">${icon(ic, small ? '' : 'lg')}</div><b>${esc(title)}</b>${text ? `<div class="small">${text}</div>` : ''}${btn}</div>`; }
+// laadskelet: grijze balkjes die zacht glanzen in plaats van een leeg vlak
+export function skel(rows = 3, { avatar = true } = {}) { return `<div class="skel-list" aria-busy="true" aria-label="Laden">${Array.from({ length: rows }, (_, i) => `<div class="skel-row">${avatar ? '<span class="skel av"></span>' : ''}<span class="lines"><span class="skel l1" style="width:${70 - (i % 3) * 12}%"></span><span class="skel l2" style="width:${44 - (i % 2) * 10}%"></span></span></div>`).join('')}</div>`; }
+// duidelijke foutmelding met knop om opnieuw te proberen
+export function errorBox(title, msg = '', retry = '') { return `<div class="errbox">${icon('alert')}<div class="grow"><b>${esc(title)}</b>${esc(msg)}${retry ? `<br><button class="btn sm" ${retry}>${icon('refresh', 'sm')}Opnieuw proberen</button>` : ''}</div></div>`; }
+const REDUCE = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// getallen die optellen naar hun nieuwe waarde (enkel de tekst verandert)
+export function countUp(el, to, { dec = 0, suffix = '', from = null, ms = 600 } = {}) {
+  if (!el) return;
+  const fmt = (v) => `${Number(v).toLocaleString('nl-BE', { minimumFractionDigits: dec, maximumFractionDigits: dec })}${suffix}`;
+  if (to == null || Number.isNaN(to)) { el.textContent = '–'; el._cv = null; return; }
+  const start = from != null ? from : el._cv;
+  el._cv = to;
+  if (start == null || REDUCE() || Math.abs(start - to) < 10 ** -dec) { el.textContent = fmt(to); return; }
+  cancelAnimationFrame(el._cr);
+  const t0 = performance.now();
+  const step = (t) => { const k = Math.min(1, (t - t0) / ms); const e = 1 - (1 - k) ** 3; el.textContent = fmt(start + (to - start) * e); if (k < 1) el._cr = requestAnimationFrame(step); };
+  el._cr = requestAnimationFrame(step);
+}
+// lijstitem mooi laten verdwijnen; de rest schuift zacht op (enkel transform/opacity)
+export function removeAnimated(el, done) {
+  if (!el || !el.parentElement) { if (done) done(); return Promise.resolve(); }
+  return new Promise((resolve) => {
+    const finish = () => { const sibs = [...el.parentElement.children].filter((x) => x !== el); const before = new Map(sibs.map((s) => [s, s.getBoundingClientRect().top])); el.remove(); if (done) done();
+      if (!REDUCE()) for (const s of sibs) { const dy = before.get(s) - s.getBoundingClientRect().top; if (dy) s.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }); }
+      resolve(); };
+    if (REDUCE()) { finish(); return; }
+    el.classList.add('out'); setTimeout(finish, 190);
+  });
+}
+// vegen om weg te doen (gsm): naar links of rechts slepen
+export function swipeAway(el, onAway) {
+  let x0 = null, y0 = null, dx = 0, lock = null;
+  el.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; lock = null; }, { passive: true });
+  el.addEventListener('touchmove', (e) => {
+    if (x0 == null) return; const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
+    if (lock == null && Math.hypot(mx, my) > 8) lock = Math.abs(mx) > Math.abs(my) * 1.3 ? 'x' : 'y';
+    if (lock !== 'x') return; dx = mx; el.classList.add('swiping'); el.style.transform = `translateX(${dx}px)`; el.style.opacity = String(Math.max(.2, 1 - Math.abs(dx) / 260));
+  }, { passive: true });
+  el.addEventListener('touchend', () => {
+    if (x0 == null) return; x0 = null; el.classList.remove('swiping');
+    if (lock === 'x' && Math.abs(dx) > 90) { el.style.transition = 'transform .18s ease-in, opacity .18s'; el.style.transform = `translateX(${dx > 0 ? 120 : -120}%)`; el.style.opacity = '0'; setTimeout(() => onAway(), 170); }
+    else { el.style.transition = 'transform .2s cubic-bezier(.2,.8,.2,1), opacity .2s'; el.style.transform = ''; el.style.opacity = ''; setTimeout(() => { el.style.transition = ''; }, 220); }
+  });
+}
 export function copyText(t, msg = 'Gekopieerd') {
   const done = () => toast(msg, { icon: 'copy' });
   if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t).then(done).catch(() => fallbackCopy(t, done));

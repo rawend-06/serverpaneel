@@ -33,3 +33,6 @@ url*.txt
 
 # eigen woorden voor de geheimencontrole – blijven op je laptop
 .githooks/eigen-woorden.txt
+
+# screenshots van tests (voor/na)
+screenshots/

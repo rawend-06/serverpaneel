@@ -1,0 +1,42 @@
+#!/bin/sh
+# Wachtrij voor de printer aanmaken. Probeert de drivers in de gegeven volgorde:
+#   everywhere = IPP Everywhere (driverless, alles wordt aan de printer zelf gevraagd)
+#   driverless = AirPrint/IPP via cups-filters (PPD wordt live bij de printer opgehaald)
+#   ps         = generieke PostScript-driver via poort 9100 (de WorkCentre 3325 kent PostScript 3)
+#   pcl        = generieke PCL 6 (pxlmono) of PCL 5 via poort 9100
+# Gebruik: rp-setup <wachtrij> <ip> <ipp-pad> <driver> [driver …]
+Q="$1"; IP="$2"; P="${3:-/ipp/print}"; shift 3
+URI="ipp://$IP$P"
+ok=""
+lpadmin -x "$Q" >/dev/null 2>&1
+for d in "$@"; do
+  case "$d" in
+    everywhere)
+      echo "Proberen: IPP Everywhere ($URI)…"
+      if lpadmin -p "$Q" -E -v "$URI" -m everywhere 2>/tmp/rp-err; then ok=everywhere; break; fi
+      echo "  lukt niet: $(tail -n 1 /tmp/rp-err)" ;;
+    driverless)
+      echo "Proberen: driverless via AirPrint ($URI)…"
+      if driverless "$URI" > /tmp/rp-q.ppd 2>/tmp/rp-err && [ -s /tmp/rp-q.ppd ] && lpadmin -p "$Q" -E -v "$URI" -P /tmp/rp-q.ppd 2>>/tmp/rp-err; then ok=driverless; break; fi
+      echo "  lukt niet: $(tail -n 1 /tmp/rp-err)" ;;
+    ps)
+      M=$(lpinfo -m 2>/dev/null | grep -iE 'Generic.*PostScript' | grep -viE 'level ?1' | head -n 1 | cut -d' ' -f1)
+      echo "Proberen: generieke PostScript-driver (${M:-niet gevonden}) via socket://$IP:9100…"
+      if [ -n "$M" ] && lpadmin -p "$Q" -E -v "socket://$IP:9100" -m "$M" 2>/tmp/rp-err; then ok=ps; break; fi
+      echo "  lukt niet: $(tail -n 1 /tmp/rp-err 2>/dev/null)" ;;
+    pcl)
+      M=$(lpinfo -m 2>/dev/null | grep -iE 'Generic.*(PCL ?6|PCL XL|pxlmono)' | head -n 1 | cut -d' ' -f1)
+      [ -n "$M" ] || M=$(lpinfo -m 2>/dev/null | grep -iE 'Generic PCL' | head -n 1 | cut -d' ' -f1)
+      echo "Proberen: generieke PCL-driver (${M:-niet gevonden}) via socket://$IP:9100…"
+      if [ -n "$M" ] && lpadmin -p "$Q" -E -v "socket://$IP:9100" -m "$M" 2>/tmp/rp-err; then ok=pcl; break; fi
+      echo "  lukt niet: $(tail -n 1 /tmp/rp-err 2>/dev/null)" ;;
+  esac
+done
+if [ -z "$ok" ]; then echo "Geen enkele driver werkte."; exit 1; fi
+# standaardinstellingen: A4, enkelzijdig, opnieuw proberen als de printer even weg is
+lpadmin -p "$Q" -o printer-error-policy=retry-job -o media-default=iso_a4_210x297mm -o PageSize=A4 -o sides-default=one-sided >/dev/null 2>&1
+lpadmin -d "$Q" >/dev/null 2>&1
+cupsenable "$Q"; cupsaccept "$Q"
+printf 'Q=%s\nIP=%s\nP=%s\nDRIVER=%s\n' "$Q" "$IP" "$P" "$ok" > /spool/queue.env
+echo "Wachtrij $Q staat klaar."
+echo "DRIVER=$ok"

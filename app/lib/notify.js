@@ -30,12 +30,36 @@ module.exports = function notify(ctx) {
    * kind: reminders | evening | tasks | sites | server | countdown | info
    * inFeed: ook in de lijst "Meldingen" in het paneel zetten
    */
+  // oude meldingen verdwijnen vanzelf: gelezen na 7 dagen, alle na 30 dagen, en nooit meer dan 120
+  const READ_KEEP = 7 * 864e5, ALL_KEEP = 30 * 864e5;
+  function prune() {
+    const now = Date.now(); const all = feed.all();
+    const keep = all.filter((n) => now - n.at < ALL_KEEP && !(n.read && now - (n.readAt || n.at) > READ_KEEP)).slice(-120);
+    if (keep.length !== all.length) { feed.replace(keep); return true; }
+    return false;
+  }
+  setInterval(() => { if (prune()) broadcast('notifications', {}); }, 3600e3).unref();
+  setTimeout(prune, 10000).unref();
+  // demo: een paar voorbeeldmeldingen om het wegklikken te kunnen uitproberen
+  if (DEMO && !store.read('demo-notifs-v1', false)) {
+    const t = Date.now();
+    for (const n of [
+      { kind: 'server', title: 'Nieuw apparaat op je netwerk', body: 'Xiaomi-toestel · 192.168.50.57', url: '/#/netwerk', level: 'warn', at: t - 25 * 60e3 },
+      { kind: 'sites', title: 'portfolio is weer online', body: 'Alles werkt opnieuw.', url: '/#/sites/portfolio', level: 'ok', at: t - 3 * 3600e3 },
+      { kind: 'server', title: 'Opgeruimd', body: '4,2 GB vrijgemaakt', url: '/#/server?tab=onderhoud', level: 'ok', at: t - 26 * 3600e3, read: true },
+      { kind: 'printer', title: 'Toner bijna op', body: 'Xerox WorkCentre 3325: nog 12%', url: '/#/printer', level: 'warn', at: t - 2 * 3600e3 },
+    ]) feed.add({ read: false, ...n });
+    store.write('demo-notifs-v1', true);
+  }
   async function send(kind, { title, body = '', url = '/', tag, inFeed = false, level = 'info' }) {
     const prefs = ctx.personal.settings().push || {};
     if (inFeed) {
-      const n = feed.add({ kind, title, body, url, level, read: false, at: Date.now() });
-      const all = feed.all(); if (all.length > 120) feed.replace(all.slice(-120));
-      broadcast('notifications', { id: n.id });
+      // dezelfde melding die nog ongelezen bovenaan staat niet dubbel tonen (bv. "nieuw apparaat" na elke scan)
+      const dup = feed.all().slice(-20).find((n) => !n.read && n.title === title && n.body === body && Date.now() - n.at < 6 * 3600e3);
+      if (dup) feed.patch(dup.id, { at: Date.now() });
+      else feed.add({ kind, title, body, url, level, read: false, at: Date.now() });
+      prune();
+      broadcast('notifications', {});
     }
     if (prefs[kind] === false) return;
     await push({ title, body, url, tag: tag || `${kind}-${Date.now()}`, kind });
@@ -162,8 +186,14 @@ module.exports = function notify(ctx) {
       res.json({ ok: true });
     }));
     app.post('/api/push/evening-test', wrap(async (req, res) => { await sendEvening(); res.json({ ok: true }); }));
-    app.get('/api/notifications', (req, res) => res.json(feed.all().slice().reverse().slice(0, 60)));
-    app.post('/api/notifications/read', wrap(async (req, res) => { const ids = req.body.ids; feed.replace(feed.all().map((n) => (!ids || ids.includes(n.id) ? { ...n, read: true } : n))); broadcast('notifications', {}); res.json({ ok: true }); }));
+    app.get('/api/notifications', (req, res) => { prune(); res.json(feed.all().slice().reverse().slice(0, 60)); });
+    app.post('/api/notifications/read', wrap(async (req, res) => {
+      const ids = Array.isArray(req.body.ids) ? req.body.ids.map(String) : null;
+      feed.replace(feed.all().map((n) => (!n.read && (!ids || ids.includes(n.id)) ? { ...n, read: true, readAt: Date.now() } : n)));
+      broadcast('notifications', {}); res.json({ ok: true });
+    }));
+    // één melding wegdoen (blijft weg, ook op je andere toestellen)
+    app.delete('/api/notifications/:id', wrap(async (req, res) => { feed.remove(String(req.params.id)); broadcast('notifications', {}); res.json({ ok: true }); }));
     app.delete('/api/notifications', wrap(async (req, res) => { feed.replace([]); broadcast('notifications', {}); res.json({ ok: true }); }));
     app.get('/api/agenda/tomorrow', wrap(async (req, res) => { const s = tomorrowSummary(); res.json({ ...s, date: s.date.getTime() }); }));
   }

@@ -243,6 +243,7 @@ module.exports = function servertools(ctx) {
     app.post('/api/server/reboot', wrap(async (req, res) => {
       await ctx.requireStepUp(req, 'de server herstarten');
       await reboot();
+      if (ctx.maint) ctx.maint.setLast('reboot');
       ctx.notify.send('server', { title: 'Server wordt herstart', body: 'Over 1 à 2 minuten is alles terug.', inFeed: true, level: 'info' }).catch(() => {});
       res.json({ ok: true, demo: DEMO });
     }));
