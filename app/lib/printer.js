@@ -700,5 +700,12 @@ module.exports = function printer(ctx) {
       catch (e) { res.redirect(303, `/#/printer?fout=${encodeURIComponent(e.message.slice(0, 160))}`); }
     });
   }
-  return { routes, status, healthCheck, poll };
+  // een bestand van elders in het paneel (bv. Delen) klaarzetten om af te drukken; het origineel blijft staan
+  async function importFile(src, name) {
+    const ext = ((String(name).match(/\.([a-z0-9]{1,5})$/i) || [])[1] || '').toLowerCase();
+    if (!EXT_OK.test(ext)) throw bad(`"${name}" kan niet afgedrukt worden. Kies een PDF, foto, Word, Excel, PowerPoint of tekstbestand.`);
+    if (!fs.existsSync(src)) throw bad('Het bestand is niet meer beschikbaar');
+    return addDoc({ name, ext: ext === 'jpeg' ? 'jpg' : ext, size: fs.statSync(src).size, write: async (dst) => fs.promises.copyFile(src, dst) });
+  }
+  return { routes, status, healthCheck, poll, importFile };
 };

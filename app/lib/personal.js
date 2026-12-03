@@ -95,26 +95,77 @@ module.exports = function personal(ctx) {
   const money = (v) => { const n = typeof v === 'string' ? parseFloat(v.replace(',', '.')) : Number(v); if (!Number.isFinite(n)) throw bad('Ongeldig bedrag'); return Math.round(n * 100); };
   const validDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
 
+  // ------------------------------------------------------------ bekijken in de browser in plaats van downloaden
+  // Enkel soorten die een browser veilig zelf toont. HTML en SVG kunnen scripts bevatten: die worden als platte tekst getoond.
+  const VIEW = {
+    pdf: ['pdf', 'application/pdf'],
+    jpg: ['image', 'image/jpeg'], jpeg: ['image', 'image/jpeg'], png: ['image', 'image/png'], gif: ['image', 'image/gif'], webp: ['image', 'image/webp'], avif: ['image', 'image/avif'], bmp: ['image', 'image/bmp'],
+    mp4: ['video', 'video/mp4'], m4v: ['video', 'video/mp4'], webm: ['video', 'video/webm'], mov: ['video', 'video/quicktime'],
+    mp3: ['audio', 'audio/mpeg'], m4a: ['audio', 'audio/mp4'], wav: ['audio', 'audio/wav'], ogg: ['audio', 'audio/ogg'], oga: ['audio', 'audio/ogg'], opus: ['audio', 'audio/ogg'], flac: ['audio', 'audio/flac'],
+    txt: ['text'], md: ['text'], csv: ['text'], log: ['text'], json: ['text'], xml: ['text'], yml: ['text'], yaml: ['text'], ini: ['text'], conf: ['text'], html: ['text'], htm: ['text'], svg: ['text'], css: ['text'], js: ['text'], py: ['text'], sh: ['text'], sql: ['text'],
+  };
+  const extOf = (name) => (path.extname(String(name || '')).slice(1) || '').toLowerCase();
+  const viewKind = (name) => (VIEW[extOf(name)] || [])[0] || null;
+  const PRINTABLE = /^(pdf|jpe?g|png|gif|webp|heic|heif|tiff?|bmp|docx?|odt|rtf|xlsx?|ods|csv|pptx?|odp|txt|md)$/i;
+  const withMeta = (s) => ({ ...s, url: `/d/${s.token}`, view: viewKind(s.name), printable: PRINTABLE.test(extOf(s.name)) });
+  // stuurt het bestand zo dat de browser het zelf opent (met spoelen in video's dankzij Range)
+  function sendInline(res, s) {
+    const file = path.join(SHARE_DIR, s.id);
+    if (!fs.existsSync(file)) return res.status(404).send('Bestand niet meer gevonden');
+    const kind = viewKind(s.name); const mime = (VIEW[extOf(s.name)] || [])[1];
+    const fname = encodeURIComponent(s.name);
+    res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Cache-Control', 'private, no-store'); res.setHeader('X-Robots-Tag', 'noindex');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    if (!kind) { res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${fname}`); return res.sendFile(file); }
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${fname}`);
+    if (kind === 'text') { res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox; frame-ancestors 'self'"); res.type('text/plain; charset=utf-8'); return res.sendFile(file); }
+    // pdf: geen sandbox, anders weigert de pdf-lezer van Chrome hem te tonen
+    res.setHeader('Content-Security-Policy', kind === 'pdf' ? "default-src 'none'; object-src 'self'; frame-ancestors 'self'" : "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'self'");
+    res.type(mime); return res.sendFile(file, { acceptRanges: true });
+  }
+  async function textPreview(s, max = 200000) {
+    const fh = await fsp.open(path.join(SHARE_DIR, s.id), 'r');
+    try { const b = Buffer.alloc(Math.min(max, s.size || max)); const { bytesRead } = await fh.read(b, 0, b.length, 0); return { text: b.slice(0, bytesRead).toString('utf8'), cut: (s.size || 0) > max }; } finally { await fh.close(); }
+  }
+
   // ------------------------------------------------------------ openbare download-links
   function early(app) {
-    const page = (title, body) => `<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>
+    const page = (title, body, wide = false) => `<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>
       :root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;background:#080C18;color:#E9ECF7}
-      @media (prefers-color-scheme:light){body{background:#F3F5FB;color:#0D1326}.c{background:#fff!important;border-color:#E4E8F2!important}}
-      .c{background:#10172C;border:1px solid rgba(150,165,220,.12);border-radius:22px;padding:28px;max-width:380px;width:calc(100% - 32px);text-align:center}
+      @media (prefers-color-scheme:light){body{background:#F3F5FB;color:#0D1326}.c{background:#fff!important;border-color:#E4E8F2!important}.pv{background:#EEF1F8!important}a.sec{background:#E4E8F2!important;color:#0D1326!important}}
+      .c{background:#10172C;border:1px solid rgba(150,165,220,.12);border-radius:22px;padding:28px;max-width:${wide ? '920px' : '380px'};width:calc(100% - 32px);box-sizing:border-box;text-align:center;margin:16px 0}
       .i{width:56px;height:56px;border-radius:16px;margin:0 auto 14px;background:linear-gradient(135deg,#6366F1,#38BDF8);display:grid;place-items:center;color:#fff;font-weight:800}
-      h1{font-size:18px;margin:0 0 4px;word-break:break-all}p{opacity:.7;margin:0 0 20px;font-size:14px}a{display:block;background:#6366F1;color:#fff;text-decoration:none;padding:13px;border-radius:12px;font-weight:600}</style></head><body><div class="c">${body}</div></body></html>`;
+      .pv{border-radius:14px;overflow:hidden;background:#0B1122;margin:0 0 16px}.pv img,.pv video{display:block;max-width:100%;max-height:70vh;margin:0 auto}.pv audio{width:100%;display:block;padding:14px;box-sizing:border-box}
+      .pv iframe{display:block;width:100%;height:72vh;border:0;background:#fff}.pv pre{text-align:left;margin:0;padding:16px;max-height:60vh;overflow:auto;font:13px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+      h1{font-size:18px;margin:0 0 4px;word-break:break-all}p{opacity:.7;margin:0 0 20px;font-size:14px}.b{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+      a{display:block;flex:1;min-width:140px;max-width:320px;background:#6366F1;color:#fff;text-decoration:none;padding:13px;border-radius:12px;font-weight:600}a.sec{background:rgba(150,165,220,.14);color:#E9ECF7}</style></head><body><div class="c">${body}</div></body></html>`;
     const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const find = (token) => shares.all().find((s) => s.token === token);
-    app.get('/d/:token', (req, res) => {
+    const dead = (s) => !s || (s.expiresAt && s.expiresAt < Date.now()) || (s.maxDownloads && s.downloads >= s.maxDownloads);
+    const size = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+    app.get('/d/:token', async (req, res) => {
       const s = find(req.params.token);
-      res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'"); res.setHeader('X-Robots-Tag', 'noindex');
-      if (!s || (s.expiresAt && s.expiresAt < Date.now()) || (s.maxDownloads && s.downloads >= s.maxDownloads)) return res.status(410).send(page('Link verlopen', '<div class="i">!</div><h1>Deze link is verlopen</h1><p>Vraag een nieuwe link aan de persoon die hem stuurde.</p>'));
-      const ext = (path.extname(s.name).slice(1) || 'file').slice(0, 4).toUpperCase();
-      res.send(page(esc(s.name), `<div class="i">${esc(ext)}</div><h1>${esc(s.name)}</h1><p>${(s.size / 1024 / 1024).toFixed(s.size > 1048576 ? 1 : 2)} MB</p><a href="/d/${esc(s.token)}/download">Downloaden</a>`));
+      res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; media-src 'self'; frame-src 'self'"); res.setHeader('X-Robots-Tag', 'noindex');
+      if (dead(s)) return res.status(410).send(page('Link verlopen', '<div class="i">!</div><h1>Deze link is verlopen</h1><p>Vraag een nieuwe link aan de persoon die hem stuurde.</p>'));
+      shares.patch(s.id, { views: (s.views || 0) + 1, lastView: Date.now() }); broadcast('shares', { t: Date.now() });
+      const ext = (extOf(s.name) || 'file').slice(0, 4).toUpperCase(); const kind = viewKind(s.name); const v = `/d/${esc(s.token)}/view`;
+      let prev = '';
+      if (kind === 'image') prev = `<img src="${v}" alt="${esc(s.name)}">`;
+      else if (kind === 'video') prev = `<video src="${v}" controls playsinline preload="metadata"></video>`;
+      else if (kind === 'audio') prev = `<audio src="${v}" controls preload="metadata"></audio>`;
+      else if (kind === 'pdf') prev = `<iframe src="${v}" title="${esc(s.name)}"></iframe>`;
+      else if (kind === 'text') { try { const t = await textPreview(s, 60000); prev = `<pre>${esc(t.text)}${t.cut ? '\n…' : ''}</pre>`; } catch { prev = ''; } }
+      res.send(page(esc(s.name), `${prev ? `<div class="pv ${kind}">${prev}</div>` : `<div class="i">${esc(ext)}</div>`}<h1>${esc(s.name)}</h1><p>${size(s.size || 0)}</p>
+        <div class="b">${kind ? `<a href="${v}" target="_blank" rel="noopener">Openen</a>` : ''}<a class="${kind ? 'sec' : ''}" href="/d/${esc(s.token)}/download">Downloaden</a></div>`, !!prev));
+    });
+    app.get('/d/:token/view', (req, res) => {
+      const s = find(req.params.token);
+      if (dead(s)) return res.status(410).send('Verlopen');
+      sendInline(res, s);
     });
     app.get('/d/:token/download', (req, res) => {
       const s = find(req.params.token);
-      if (!s || (s.expiresAt && s.expiresAt < Date.now()) || (s.maxDownloads && s.downloads >= s.maxDownloads)) return res.status(410).send('Verlopen');
+      if (dead(s)) return res.status(410).send('Verlopen');
       shares.patch(s.id, { downloads: (s.downloads || 0) + 1, lastDownload: Date.now() });
       broadcast('shares', { t: Date.now() });
       res.download(path.join(SHARE_DIR, s.id), s.name);
@@ -228,21 +279,41 @@ module.exports = function personal(ctx) {
     app.delete('/api/clipboard', wrap(async (req, res) => { clips.replace(clips.all().filter((c) => c.pinned)); broadcast('clipboard', {}); res.json({ ok: true }); }));
 
     // ---- bestanden delen
-    app.get('/api/shares', (req, res) => res.json(shares.all().sort((a, b) => b.createdAt - a.createdAt).map((s) => ({ ...s, url: `/d/${s.token}` }))));
+    app.get('/api/shares', (req, res) => res.json(shares.all().filter((s) => !s.expiresAt || s.expiresAt > Date.now()).sort((a, b) => b.createdAt - a.createdAt).map(withMeta)));
     app.post('/api/shares', ctx.uploadDisk.single('file'), wrap(async (req, res) => {
       if (!req.file) throw bad('Kies een bestand');
       const hours = Math.min(24 * 30, Math.max(1, Number(req.body.hours) || 24));
       const id = crypto.randomBytes(8).toString('hex');
       await fsp.rename(req.file.path, path.join(SHARE_DIR, id)).catch(async () => { await fsp.copyFile(req.file.path, path.join(SHARE_DIR, id)); await fsp.rm(req.file.path, { force: true }); });
-      const s = shares.add({ id, token: crypto.randomBytes(12).toString('base64url'), name: path.basename(req.file.originalname).slice(0, 200), size: req.file.size, mime: req.file.mimetype, expiresAt: Date.now() + hours * 3600e3, downloads: 0, maxDownloads: Number(req.body.maxDownloads) || 0 });
-      broadcast('shares', {}); res.json({ ...s, url: `/d/${s.token}` });
+      // bestandsnamen met é, ë… komen van multer binnen als latin1
+      const name = path.basename(Buffer.from(req.file.originalname || 'bestand', 'latin1').toString('utf8')).slice(0, 200) || 'bestand';
+      const s = shares.add({ id, token: crypto.randomBytes(12).toString('base64url'), name, size: req.file.size, mime: req.file.mimetype, expiresAt: Date.now() + hours * 3600e3, downloads: 0, views: 0, maxDownloads: Math.max(0, Number(req.body.maxDownloads) || 0) });
+      broadcast('shares', {}); res.json(withMeta(s));
     }));
     app.put('/api/shares/:id', wrap(async (req, res) => {
       const s = shares.get(req.params.id); if (!s) throw bad('Niet gevonden', 404);
-      const f = {}; if (req.body.hours) f.expiresAt = Date.now() + Math.min(24 * 30, Math.max(1, Number(req.body.hours))) * 3600e3;
-      res.json(shares.patch(s.id, f));
+      const b = req.body || {}; const f = {};
+      if (b.hours) f.expiresAt = Date.now() + Math.min(24 * 30, Math.max(1, Number(b.hours))) * 3600e3;
+      if (b.maxDownloads !== undefined) f.maxDownloads = Math.max(0, Math.min(1000, Number(b.maxDownloads) || 0));
+      if (b.name !== undefined) {
+        let n = path.basename(String(b.name).trim()).slice(0, 200); if (!n) throw bad('Geef een naam');
+        if (!extOf(n) && extOf(s.name)) n += `.${extOf(s.name)}`; // extensie behouden, anders opent niets nog goed
+        f.name = n;
+      }
+      if (b.newLink) f.token = crypto.randomBytes(12).toString('base64url'); // oude link werkt dan niet meer
+      const out = shares.patch(s.id, f); broadcast('shares', {}); res.json(withMeta(out));
     }));
     app.delete('/api/shares/:id', wrap(async (req, res) => { await fsp.rm(path.join(SHARE_DIR, req.params.id), { force: true }); shares.remove(req.params.id); broadcast('shares', {}); res.json({ ok: true }); }));
+    // zelf bekijken of downloaden vanuit het paneel (telt niet mee als download)
+    app.get('/api/shares/:id/view', (req, res) => { const s = shares.get(req.params.id); if (!s) return res.status(404).send('Niet gevonden'); sendInline(res, s); });
+    app.get('/api/shares/:id/text', wrap(async (req, res) => { const s = shares.get(req.params.id); if (!s) throw bad('Niet gevonden', 404); if (viewKind(s.name) !== 'text') throw bad('Geen tekstbestand'); res.json(await textPreview(s)); }));
+    app.get('/api/shares/:id/download', (req, res) => { const s = shares.get(req.params.id); if (!s) return res.status(404).send('Niet gevonden'); res.download(path.join(SHARE_DIR, s.id), s.name); });
+    // meteen naar de printer, zonder eerst te downloaden
+    app.post('/api/shares/:id/print', wrap(async (req, res) => {
+      const s = shares.get(req.params.id); if (!s) throw bad('Niet gevonden', 404);
+      if (!ctx.printer || !ctx.printer.importFile) throw bad('De printer is niet beschikbaar');
+      res.json(await ctx.printer.importFile(path.join(SHARE_DIR, s.id), s.name));
+    }));
   }
 
   // iets toevoegen dat uit "snel typen" komt

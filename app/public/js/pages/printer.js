@@ -58,7 +58,7 @@ export default async function printerPage(root, ctx) {
       <div class="sec-title">Onderhoud</div>
       <div class="wacts"><button data-test>${icon('printer', 'sm')}Testpagina</button><button data-restart="queue">${icon('refresh', 'sm')}Wachtrij herstarten</button><button data-restart="service">${icon('power', 'sm')}Dienst herstarten</button>${st.webUrl ? `<a href="${esc(st.webUrl)}" target="_blank" rel="noopener">${icon('ext', 'sm')}Webpagina printer</a>` : ''}</div>
       ${(st.reasons || []).length ? `<p class="tiny muted" style="margin-top:8px">Printer meldt: ${esc(st.reasons.join(', '))}</p>` : ''}
-      <p class="tiny faint" style="margin-top:8px">${st.at ? `Bijgewerkt ${esc(ago(st.at))}${st.sources ? ` · via ${[st.sources.ipp && 'IPP', st.sources.snmp && 'SNMP'].filter(Boolean).join(' + ') || '–'}` : ''}` : ''}${st.webUrl ? ' · de webpagina van de printer werkt enkel thuis (of via Tailscale)' : ''}</p>`;
+      <p class="tiny faint" style="margin-top:8px">${st.at ? `Bijgewerkt ${esc(ago(st.at))}${st.sources && (st.sources.ipp || st.sources.snmp) ? ` · via ${[st.sources.ipp && 'IPP', st.sources.snmp && 'SNMP'].filter(Boolean).join(' + ')}` : ''}` : ''}${st.webUrl ? ' · de webpagina van de printer werkt enkel thuis (of via Tailscale)' : ''}</p>`;
     const pc = $('[data-pages]', root); if (pc && st.pages != null) countUp(pc, st.pages);
   }
 
