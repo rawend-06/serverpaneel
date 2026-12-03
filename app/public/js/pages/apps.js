@@ -57,4 +57,7 @@ export default async function appsPage(root, ctx) {
   });
   $('[data-q]', root).addEventListener('input', debounce((e) => { q = e.target.value.toLowerCase(); draw(); }, 100));
   await load();
+  // vanuit een andere pagina meteen een app laten installeren, bv. #/apps?app=openspeedtest
+  const want = data && ctx.query.app && data.apps.find((a) => a.id === ctx.query.app);
+  if (want && !want.installed) install(want);
 }

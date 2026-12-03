@@ -77,7 +77,13 @@ export function networkPanel(body) {
       ${p.gateway && p.gateway.how === 'tcp' ? '<p class="tiny faint" style="margin-top:8px">Ping is niet toegelaten in de container: gemeten met een TCP-verbinding (zelfde idee).</p>' : ''}`;
     // diensten
     const svc = st.services; const ost = $('[data-ost]', body);
-    if (svc.speedtest && svc.speedtest.url) { ost.hidden = false; ost.href = svc.speedtest.url; ost.title = `OpenSpeedTest op poort ${svc.speedtest.port} (werkt thuis of via Tailscale)`; }
+    const sp2 = svc.speedtest || {}; ost.hidden = false;
+    // paneel thuis via een IP geopend? Dan is dat IP zeker bereikbaar: gebruik het voor de link
+    const here = /^(192\.168|10)\.\d+\.\d+$|^\d+\.\d+\.\d+\.\d+$/.test(location.hostname) ? location.hostname : '';
+    if (sp2.url && !sp2.domain && here && sp2.port) sp2.url = `http://${here}:${sp2.port}`;
+    if (sp2.url) { ost.href = sp2.url; ost.target = '_blank'; ost.innerHTML = `${icon('speed', 'sm')}OpenSpeedTest`; ost.title = sp2.domain ? `OpenSpeedTest via ${sp2.domain} (werkt overal)` : `OpenSpeedTest op poort ${sp2.port} (werkt thuis of via Tailscale; geef hem een domein om het overal te gebruiken)`; }
+    else if (sp2.installed) { ost.href = sp2.site ? `#/sites/${encodeURIComponent(sp2.site)}` : '#/containers'; ost.removeAttribute('target'); ost.innerHTML = `${icon('alert', 'sm')}OpenSpeedTest staat uit`; ost.title = 'De container draait niet: start hem opnieuw'; }
+    else { ost.href = '#/apps?app=openspeedtest'; ost.removeAttribute('target'); ost.innerHTML = `${icon('download', 'sm')}OpenSpeedTest installeren`; ost.title = 'Nog niet geïnstalleerd: met één klik via de Apps-winkel'; }
     const lan = st.lanIp;
     $('[data-svc]', body).innerHTML = svc.list.length ? svc.list.map((s) => `<div class="nrow"><span class="nw-ic">${icon(/caddy/i.test(s.image) ? 'lock' : /speedtest/i.test(s.image + s.name) ? 'speed' : /printer|cups/i.test(s.name) ? 'printer' : s.name === 'serverpaneel' ? 'server' : 'box', 'sm')}</span><span class="grow"><b>${esc(s.name)}</b><small>${esc(s.image)}</small></span><span class="end">${s.ports.length ? s.ports.map((x) => (lan && x.proto === 'tcp' && ![443].includes(x.host) ? `<a class="port" href="${x.host === 80 ? `http://${esc(lan)}` : `http://${esc(lan)}:${x.host}`}" target="_blank" rel="noopener" title="Poort ${x.host} op je server → ${x.container} in de container">${x.host}</a>` : `<span class="port" title="${x.host} → ${x.container}/${x.proto}">${x.host}${x.proto === 'udp' ? '/udp' : ''}</span>`)).join(' ') : '<span class="tiny faint">geen poort</span>'}</span></div>`).join('') : emptyState('box', 'Geen containers', '', '', true);
   }

@@ -168,6 +168,28 @@ module.exports = function network(ctx) {
     for (const l of txt.split('\n').slice(1)) { const p = l.trim().split(/\s+/); if (p[1] === '00000000' && p[2] && p[2] !== '00000000') return { iface: p[0], gateway: hex2ip(p[2]) }; }
     return { iface: '', gateway: '' };
   }
+  // Het echte IP van de server op je thuisnetwerk, uit de tabellen van de server zelf (/proc/1/net/fib_trie).
+  // HOST_LAN_IP in .env is maar een momentopname van bij de installatie: geeft de modem je server later een ander
+  // adres, dan wezen links (zoals OpenSpeedTest) naar een adres waar niets meer antwoordt.
+  function realLanIp() {
+    if (DEMO) return '';
+    const txt = read(path.join(HR || '/', 'proc/1/net/fib_trie')); if (!txt) return '';
+    const local = []; const lines = txt.split('\n');
+    for (let i = 1; i < lines.length; i++) if (/\/32 host LOCAL/.test(lines[i])) { const m = lines[i - 1].match(/(\d+\.\d+\.\d+\.\d+)/); if (m) local.push(m[1]); }
+    // geen loopback, Docker-netwerken (172.16–31), Tailscale (100.64/10) of link-local
+    const ok = [...new Set(local)].filter((ip) => !/^(127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip));
+    const gw = route().gateway; const net3 = gw.split('.').slice(0, 3).join('.');
+    return ok.find((ip) => gw && ip.startsWith(`${net3}.`)) || ok.find((ip) => /^(192\.168\.|10\.)/.test(ip)) || ok[0] || '';
+  }
+  const envLanIp = CFG.hostLanIp;
+  function refreshLanIp() {
+    try {
+      const ip = realLanIp();
+      if (ip && ip !== CFG.hostLanIp) { console.log(`Netwerk: IP van de server is ${ip}${envLanIp && envLanIp !== ip ? ` (in .env staat nog ${envLanIp})` : ''}`); CFG.hostLanIp = ip; } // geheim-ok
+    } catch { /* volgende keer */ }
+  }
+  refreshLanIp(); setInterval(refreshLanIp, 10 * 60e3).unref();
+
   function dnsServers() {
     if (DEMO) return ['192.168.50.1', '1.1.1.1'];
     for (const f of ['run/systemd/resolve/resolv.conf', 'etc/resolv.conf']) {
@@ -313,9 +335,13 @@ module.exports = function network(ctx) {
       for (const m of String(ports || '').matchAll(/(?:([\d.:[\]]+):)?(\d+)->(\d+)\/(tcp|udp)/g)) { const k = `${m[2]}/${m[4]}`; if (seen.has(k)) continue; seen.add(k); list.push({ host: Number(m[2]), container: Number(m[3]), proto: m[4] }); }
       return { name, image, ports: list };
     }).sort((a, b) => (b.ports.length > 0) - (a.ports.length > 0) || ((a.ports[0] || {}).host || 1e6) - ((b.ports[0] || {}).host || 1e6));
+    // OpenSpeedTest: enkel een link geven als de container echt draait (anders opent er niets)
     const st = out.find((s) => /openspeedtest/i.test(`${s.name} ${s.image}`) && s.ports.length);
-    const port = st ? st.ports[0].host : Number(process.env.OPENSPEEDTEST_PORT || 3010);
-    return { list: out, speedtest: { found: !!st, port, url: CFG.hostLanIp ? `http://${CFG.hostLanIp}:${port}` : '' } };
+    const site = ctx.sites().find((s) => s.appId === 'openspeedtest');
+    const port = st ? st.ports[0].host : site && site.port ? Number(site.port) : null;
+    const domain = site && site.domain ? site.domain : '';
+    const url = !st ? '' : domain ? `https://${domain}` : CFG.hostLanIp && port ? `http://${CFG.hostLanIp}:${port}` : '';
+    return { list: out, speedtest: { found: !!st, installed: !!(st || site), port, domain, url, site: site ? site.name : '' } };
   }
 
   async function status() {
